@@ -1,0 +1,345 @@
+{
+  "entities": {
+    "Family": {
+      "title": "Family",
+      "description": "Root parent account document storing parent display name, claimable 4-digit PIN, and sound preference.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the family owner."
+        },
+        "parentName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name of the parent or carer."
+        },
+        "parentPin": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 4,
+          "pattern": "^[0-9]{4}$",
+          "description": "4-digit PIN protecting Parent Space."
+        },
+        "pinClaimed": {
+          "type": "boolean",
+          "description": "Whether the parent has claimed and set their custom 4-digit PIN."
+        },
+        "soundEnabled": {
+          "type": "boolean",
+          "description": "Global study sound effects toggle."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of account creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": ["ownerId", "parentName", "parentPin", "pinClaimed", "soundEnabled", "createdAt", "updatedAt"]
+    },
+    "ChildProfile": {
+      "title": "ChildProfile",
+      "description": "Individual child learner profile with Year 1-6 level, stick-figure avatar, goals, timer preset, and Goofy Arcade settings.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "avatarId": {
+          "type": "string",
+          "maxLength": 32,
+          "enum": ["goofy_fish", "stick_hopper", "detective_doodle", "space_tripod", "noodle_runner", "roller_sprout"]
+        },
+        "yearLevel": {
+          "type": "integer",
+          "description": "UK Year group 1 to 6."
+        },
+        "dailyPuzzleTarget": {
+          "type": "integer",
+          "description": "Daily puzzle goal count (1 to 10)."
+        },
+        "dailySprintTarget": {
+          "type": "integer",
+          "description": "Daily physics sprint goal count (1 to 10)."
+        },
+        "difficultyLock": {
+          "type": "string",
+          "maxLength": 24,
+          "enum": ["unlocked", "year-band-only"]
+        },
+        "sprintTimer": {
+          "type": "string",
+          "maxLength": 16,
+          "enum": ["untimed", "90s", "60s", "45s"]
+        },
+        "arcadeEnabled": {
+          "type": "boolean"
+        },
+        "gameTokens": {
+          "type": "integer"
+        },
+        "totalStars": {
+          "type": "integer"
+        },
+        "currentStreak": {
+          "type": "integer"
+        },
+        "lastActiveDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "avatarId",
+        "yearLevel",
+        "dailyPuzzleTarget",
+        "dailySprintTarget",
+        "difficultyLock",
+        "sprintTimer",
+        "arcadeEnabled",
+        "gameTokens",
+        "totalStars",
+        "currentStreak",
+        "lastActiveDate",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PuzzleProgress": {
+      "title": "PuzzleProgress",
+      "description": "Per-child progress record for a specific UK STEM challenge.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "childId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "puzzleId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "status": {
+          "type": "string",
+          "maxLength": 20,
+          "enum": ["in_progress", "completed"]
+        },
+        "stars": {
+          "type": "integer"
+        },
+        "hintsUsed": {
+          "type": "integer"
+        },
+        "solvedWays": {
+          "type": "array",
+          "description": "Bounded list (max 20) of unique solution keys found by the child."
+        },
+        "extensionSolved": {
+          "type": "boolean"
+        },
+        "reflectionStrategy": {
+          "type": "string",
+          "maxLength": 20,
+          "enum": ["systematic", "trial", "patterns", "clues", "visualise"],
+          "description": "Optional strategy chosen by the child during post-puzzle reflection."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "childId", "puzzleId", "status", "stars", "hintsUsed", "solvedWays", "extensionSolved", "createdAt", "updatedAt"]
+    },
+    "FixItItem": {
+      "title": "FixItItem",
+      "description": "Missed sprint question queued for double-star mastery retries.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "childId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "strand": {
+          "type": "string",
+          "maxLength": 20,
+          "enum": ["number", "logic", "money", "shape"]
+        },
+        "prompt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "answer": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "explanation": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 320
+        },
+        "yearLevel": {
+          "type": "integer"
+        },
+        "resolved": {
+          "type": "boolean"
+        },
+        "attempts": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "childId", "strand", "prompt", "answer", "explanation", "yearLevel", "resolved", "attempts", "createdAt", "updatedAt"]
+    },
+    "ActivitySession": {
+      "title": "ActivitySession",
+      "description": "Immutable completed puzzle, sprint, arcade, or Fix-It session used for Parent Space strand mastery analytics.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "childId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "mode": {
+          "type": "string",
+          "maxLength": 16,
+          "enum": ["puzzle", "sprint", "arcade", "fixit"]
+        },
+        "gameId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "strand": {
+          "type": "string",
+          "maxLength": 20,
+          "enum": ["number", "logic", "money", "shape"]
+        },
+        "yearBand": {
+          "type": "string",
+          "maxLength": 12,
+          "enum": ["y1_2", "y3_4", "y5_6"]
+        },
+        "score": {
+          "type": "integer"
+        },
+        "totalQuestions": {
+          "type": "integer"
+        },
+        "bestStreak": {
+          "type": "integer"
+        },
+        "starsEarned": {
+          "type": "integer"
+        },
+        "durationSec": {
+          "type": "integer"
+        },
+        "dateKey": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "childId",
+        "mode",
+        "gameId",
+        "strand",
+        "yearBand",
+        "score",
+        "totalQuestions",
+        "bestStreak",
+        "starsEarned",
+        "durationSec",
+        "dateKey",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/families/{uid}": {
+      "schema": { "$ref": "#/entities/Family" },
+      "description": "Root parent account settings and PIN gate isolated strictly to request.auth.uid."
+    },
+    "/families/{uid}/children/{childId}": {
+      "schema": { "$ref": "#/entities/ChildProfile" },
+      "description": "Child profiles belonging to the authenticated family."
+    },
+    "/families/{uid}/progress/{progressId}": {
+      "schema": { "$ref": "#/entities/PuzzleProgress" },
+      "description": "Per-child progress and discovered solutions across the 20 interactive UK STEM puzzles."
+    },
+    "/families/{uid}/fixits/{fixItId}": {
+      "schema": { "$ref": "#/entities/FixItItem" },
+      "description": "Missed math sprint prompts queued for double-star mastery retries."
+    },
+    "/families/{uid}/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/ActivitySession" },
+      "description": "Append-only completed puzzle and mini-game sessions for strand mastery analytics."
+    }
+  }
+}

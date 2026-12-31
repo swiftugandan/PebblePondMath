@@ -1,0 +1,1278 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowRight,
+  BookOpen,
+  Check,
+  ChevronDown,
+  HelpCircle,
+  Lock,
+  Sparkles,
+  Star,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
+import { FixItDeck, StrategyGuide } from './components/FixItAndGuideView';
+import { GettingStartedTour } from './components/GettingStartedTour';
+import { GOOFY_MINI_GAMES, GoofyFishPhysicsArena } from './components/GoofyFishPhysicsArena';
+import { ParentSpace } from './components/ParentSpace';
+import { PuzzleStudio } from './components/PuzzleStudio';
+import { StickCharacter, StrandSketchIcon } from './components/StickFigures';
+import {
+  STEM_PUZZLES,
+  STRAND_META,
+  YEAR_BAND_META,
+  yearLevelToBand,
+} from './data/stemCurriculum';
+import { soundFx } from './lib/doodleSoundFx';
+import {
+  createCloudChild,
+  createCloudFixIt,
+  createCloudSession,
+  deleteCloudChild,
+  getTodayKey,
+  loadLocalState,
+  loadOrCreateCloudFamily,
+  makeSafeId,
+  saveLocalState,
+  updateCloudChildControls,
+  updateCloudChildRewards,
+  updateCloudFamilyPin,
+  updateCloudFamilySound,
+  updateCloudFixIt,
+  upsertCloudProgress,
+  type FamilyState,
+} from './lib/familyStore';
+import {
+  auth,
+  onAuthStateChanged,
+  signInWithGoogle,
+  signOutParent,
+  type User,
+} from './lib/firebase';
+import type {
+  ActivitySession,
+  AppTab,
+  AvatarId,
+  ChildProfile,
+  FixItItem,
+  MathStrand,
+  MiniGameId,
+  PuzzleProgress,
+  SprintQuestion,
+  StemPuzzle,
+  StrategyId,
+  YearBand,
+} from './types';
+
+const MINI_GAME_MASCOTS: Record<MiniGameId, AvatarId> = {
+  stepping_stones: 'stick_hopper',
+  hop_across: 'noodle_runner',
+  keep_rolling: 'roller_sprout',
+};
+
+function computeNextStreak(child: ChildProfile, todayKey: string): number {
+  if (child.lastActiveDate === todayKey) {
+    return Math.max(1, child.currentStreak);
+  }
+  const prev = new Date(`${child.lastActiveDate}T00:00:00`);
+  const curr = new Date(`${todayKey}T00:00:00`);
+  const diffDays = Math.round((curr.getTime() - prev.getTime()) / 86400000);
+  if (diffDays === 1) {
+    return child.currentStreak + 1;
+  }
+  return 1;
+}
+
+export default function App() {
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [cloudLoading, setCloudLoading] = useState(false);
+  const [state, setState] = useState<FamilyState>(() => loadLocalState());
+  const [activeChildId, setActiveChildId] = useState<string>(
+    () => loadLocalState().children[0]?.id ?? 'child_starter_1',
+  );
+  const [activeTab, setActiveTab] = useState<AppTab>('today');
+  const [activePuzzle, setActivePuzzle] = useState<StemPuzzle | null>(null);
+  const [activeMiniGame, setActiveMiniGame] = useState<{
+    gameId: MiniGameId;
+    mode: 'sprint' | 'arcade';
+  } | null>(null);
+
+  const [bandFilter, setBandFilter] = useState<YearBand | 'all'>('all');
+  const [strandFilter, setStrandFilter] = useState<MathStrand | 'all'>('all');
+  const [tourOpen, setTourOpen] = useState<boolean>(false);
+  const [tipsOpen, setTipsOpen] = useState<boolean>(false);
+  const [childMenuOpen, setChildMenuOpen] = useState<boolean>(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  // Sync sound engine with family setting
+  useEffect(() => {
+    soundFx.setEnabled(state.family.soundEnabled);
+  }, [state.family.soundEnabled]);
+
+  // Persist local guest mode whenever signed out
+  useEffect(() => {
+    if (authReady && !user) {
+      saveLocalState(state);
+    }
+  }, [state, user, authReady]);
+
+  // Firebase Auth listener
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (fbUser) => {
+      setUser(fbUser);
+      if (fbUser) {
+        setCloudLoading(true);
+        try {
+          const cloudState = await loadOrCreateCloudFamily(fbUser.uid, fbUser.displayName);
+          setState(cloudState);
+          setActiveChildId((prev) =>
+            cloudState.children.some((c) => c.id === prev)
+              ? prev
+              : cloudState.children[0]?.id ?? '',
+          );
+        } catch {
+          setNotice('Cloud save is taking a break — saving on this device for now.');
+        } finally {
+          setCloudLoading(false);
+          setAuthReady(true);
+        }
+      } else {
+        const local = loadLocalState();
+        setState(local);
+        setActiveChildId((prev) =>
+          local.children.some((c) => c.id === prev) ? prev : local.children[0]?.id ?? '',
+        );
+        setAuthReady(true);
+      }
+    });
+    return () => unsub();
+  }, []);
+
+  const activeChild: ChildProfile = useMemo(() => {
+    return state.children.find((c) => c.id === activeChildId) ?? state.children[0];
+  }, [state.children, activeChildId]);
+
+  const activeChildBand = yearLevelToBand(activeChild.yearLevel);
+  const todayKey = getTodayKey();
+
+  const childSessions = useMemo(
+    () => state.sessions.filter((s) => s.childId === activeChild.id),
+    [state.sessions, activeChild.id],
+  );
+
+  const todayPuzzlesDone = useMemo(
+    () => childSessions.filter((s) => s.dateKey === todayKey && s.mode === 'puzzle').length,
+    [childSessions, todayKey],
+  );
+
+  const todaySprintsDone = useMemo(
+    () =>
+      childSessions.filter(
+        (s) => s.dateKey === todayKey && (s.mode === 'sprint' || s.mode === 'arcade'),
+      ).length,
+    [childSessions, todayKey],
+  );
+
+  const dailyGoalMet =
+    todayPuzzlesDone >= activeChild.dailyPuzzleTarget &&
+    todaySprintsDone >= activeChild.dailySprintTarget;
+
+  const childFixIts = useMemo(
+    () => state.fixits.filter((f) => f.childId === activeChild.id),
+    [state.fixits, activeChild.id],
+  );
+
+  const openFixItCount = useMemo(
+    () => childFixIts.filter((f) => !f.resolved).length,
+    [childFixIts],
+  );
+
+  const recommendedPuzzle = useMemo(() => {
+    const bandPuzzles = STEM_PUZZLES.filter((p) => p.yearBand === activeChildBand);
+    const nextInBand = bandPuzzles.find(
+      (p) => state.progress[`${activeChild.id}_${p.id}`]?.status !== 'completed',
+    );
+    if (nextInBand) return nextInBand;
+    const nextAny = STEM_PUZZLES.find(
+      (p) => state.progress[`${activeChild.id}_${p.id}`]?.status !== 'completed',
+    );
+    return nextAny ?? bandPuzzles[0] ?? STEM_PUZZLES[0];
+  }, [activeChild.id, activeChildBand, state.progress]);
+
+  const nextPuzzleAfterActive = useMemo(() => {
+    if (!activePuzzle) return recommendedPuzzle;
+    const pool =
+      activeChild.difficultyLock === 'year-band-only'
+        ? STEM_PUZZLES.filter((p) => p.yearBand === activeChildBand)
+        : STEM_PUZZLES;
+    const unsolvedOther = pool.find(
+      (p) =>
+        p.id !== activePuzzle.id &&
+        state.progress[`${activeChild.id}_${p.id}`]?.status !== 'completed',
+    );
+    if (unsolvedOther) return unsolvedOther;
+    const idx = pool.findIndex((p) => p.id === activePuzzle.id);
+    if (idx >= 0 && pool.length > 1) {
+      return pool[(idx + 1) % pool.length];
+    }
+    return null;
+  }, [activePuzzle, activeChild.difficultyLock, activeChild.id, activeChildBand, recommendedPuzzle, state.progress]);
+
+  const effectiveBandFilter: YearBand | 'all' =
+    activeChild.difficultyLock === 'year-band-only' ? activeChildBand : bandFilter;
+
+  const filteredPuzzles = useMemo(() => {
+    return STEM_PUZZLES.filter((p) => {
+      if (effectiveBandFilter !== 'all' && p.yearBand !== effectiveBandFilter) return false;
+      if (strandFilter !== 'all' && p.strand !== strandFilter) return false;
+      return true;
+    });
+  }, [effectiveBandFilter, strandFilter]);
+
+  const showNotice = (msg: string) => {
+    setNotice(msg);
+    window.setTimeout(() => {
+      setNotice((curr) => (curr === msg ? null : curr));
+    }, 4500);
+  };
+
+  const handleSignInGoogle = async () => {
+    try {
+      soundFx.tap();
+      await signInWithGoogle();
+      showNotice('Signed in — your puzzles and stars are now saved in the cloud.');
+    } catch {
+      showNotice('Sign-in cancelled. You can keep playing on this device anytime.');
+    }
+  };
+
+  const handleSignOut = async () => {
+    try {
+      soundFx.tap();
+      await signOutParent();
+      showNotice('Signed out. Now saving on this device only.');
+    } catch {
+      showNotice('Could not sign out right now.');
+    }
+  };
+
+  const handleToggleSound = (enabled: boolean) => {
+    soundFx.setEnabled(enabled);
+    if (enabled) soundFx.tap();
+    setState((prev) => ({
+      ...prev,
+      family: { ...prev.family, soundEnabled: enabled },
+    }));
+    if (user) {
+      void updateCloudFamilySound(user.uid, enabled);
+    }
+  };
+
+  const handleUpdatePin = (newPin: string) => {
+    setState((prev) => ({
+      ...prev,
+      family: { ...prev.family, parentPin: newPin, pinClaimed: true },
+    }));
+    if (user) {
+      void updateCloudFamilyPin(user.uid, newPin);
+    }
+  };
+
+  const handleCreateChild = (
+    draft: Omit<
+      ChildProfile,
+      'id' | 'ownerId' | 'gameTokens' | 'totalStars' | 'currentStreak' | 'lastActiveDate'
+    >,
+  ) => {
+    const newChild: ChildProfile = {
+      ...draft,
+      id: makeSafeId('child'),
+      ownerId: user?.uid ?? 'local_guest',
+      gameTokens: 2,
+      totalStars: 0,
+      currentStreak: 1,
+      lastActiveDate: getTodayKey(),
+    };
+    setState((prev) => ({
+      ...prev,
+      children: [...prev.children, newChild],
+    }));
+    setActiveChildId(newChild.id);
+    if (user) {
+      void createCloudChild(user.uid, newChild);
+    }
+  };
+
+  const handleUpdateChildControls = (updated: ChildProfile) => {
+    setState((prev) => ({
+      ...prev,
+      children: prev.children.map((c) => (c.id === updated.id ? updated : c)),
+    }));
+    if (user) {
+      void updateCloudChildControls(user.uid, updated);
+    }
+  };
+
+  const handleDeleteChild = (childId: string) => {
+    if (state.children.length <= 1) return;
+    setState((prev) => {
+      const remaining = prev.children.filter((c) => c.id !== childId);
+      if (activeChildId === childId && remaining[0]) {
+        setActiveChildId(remaining[0].id);
+      }
+      return {
+        ...prev,
+        children: remaining,
+      };
+    });
+    if (user) {
+      void deleteCloudChild(user.uid, childId);
+    }
+  };
+
+  const handleSavePuzzleProgress = (payload: {
+    puzzleId: string;
+    solvedWays: string[];
+    completed: boolean;
+    stars: number;
+    hintsUsed: number;
+    extensionSolved: boolean;
+    reflectionStrategy?: StrategyId;
+  }) => {
+    const puzzle = STEM_PUZZLES.find((p) => p.id === payload.puzzleId);
+    if (!puzzle) return;
+
+    const progressId = `${activeChild.id}_${payload.puzzleId}`;
+    const existing = state.progress[progressId];
+    const isExisting = Boolean(existing);
+    const wasCompleted = existing?.status === 'completed';
+
+    const resolvedStrategy = payload.reflectionStrategy ?? existing?.reflectionStrategy;
+
+    const nextProgress: PuzzleProgress = {
+      id: progressId,
+      ownerId: user?.uid ?? 'local_guest',
+      childId: activeChild.id,
+      puzzleId: payload.puzzleId,
+      status: payload.completed || wasCompleted ? 'completed' : 'in_progress',
+      stars: Math.max(existing?.stars ?? 0, payload.stars),
+      hintsUsed: payload.hintsUsed,
+      solvedWays: payload.solvedWays,
+      extensionSolved: Boolean(existing?.extensionSolved || payload.extensionSolved),
+      ...(resolvedStrategy ? { reflectionStrategy: resolvedStrategy } : {}),
+    };
+
+    const starGain = Math.max(0, nextProgress.stars - (existing?.stars ?? 0));
+    const newlyCompleted = payload.completed && !wasCompleted;
+    const extensionBonus = payload.extensionSolved && !existing?.extensionSolved ? 1 : 0;
+
+    // Quietly update daily goal & tokens for Parent Space analytics
+    const nextTodayPuzzles = newlyCompleted ? todayPuzzlesDone + 1 : todayPuzzlesDone;
+    const justHitGoal =
+      !dailyGoalMet &&
+      nextTodayPuzzles >= activeChild.dailyPuzzleTarget &&
+      todaySprintsDone >= activeChild.dailySprintTarget;
+
+    const tokenGain = (newlyCompleted ? 1 : 0) + (justHitGoal ? 2 : 0);
+    const totalStarGain = starGain + extensionBonus;
+
+    let newSession: ActivitySession | null = null;
+    if (newlyCompleted) {
+      newSession = {
+        id: makeSafeId('sess'),
+        ownerId: user?.uid ?? 'local_guest',
+        childId: activeChild.id,
+        mode: 'puzzle',
+        gameId: puzzle.id,
+        strand: puzzle.strand,
+        yearBand: puzzle.yearBand,
+        score: payload.solvedWays.length,
+        totalQuestions: Math.max(1, puzzle.targetWaysCount),
+        bestStreak: payload.solvedWays.length,
+        starsEarned: Math.max(1, nextProgress.stars),
+        durationSec: 120,
+        dateKey: todayKey,
+      };
+    }
+
+    const updatedChild: ChildProfile = {
+      ...activeChild,
+      gameTokens: activeChild.gameTokens + tokenGain,
+      totalStars: activeChild.totalStars + totalStarGain,
+      currentStreak: computeNextStreak(activeChild, todayKey),
+      lastActiveDate: todayKey,
+    };
+
+    setState((prev) => ({
+      ...prev,
+      children: prev.children.map((c) => (c.id === activeChild.id ? updatedChild : c)),
+      progress: {
+        ...prev.progress,
+        [progressId]: nextProgress,
+      },
+      sessions: newSession ? [newSession, ...prev.sessions] : prev.sessions,
+    }));
+
+    if (user) {
+      void upsertCloudProgress(user.uid, nextProgress, isExisting);
+      if (tokenGain > 0 || totalStarGain > 0 || activeChild.lastActiveDate !== todayKey) {
+        void updateCloudChildRewards(user.uid, activeChild.id, {
+          gameTokens: updatedChild.gameTokens,
+          totalStars: updatedChild.totalStars,
+          currentStreak: updatedChild.currentStreak,
+          lastActiveDate: updatedChild.lastActiveDate,
+        });
+      }
+      if (newSession) {
+        void createCloudSession(user.uid, newSession);
+      }
+    }
+  };
+
+  const handleLaunchMiniGame = (gameId: MiniGameId) => {
+    soundFx.hop();
+    setActivePuzzle(null);
+    setActiveMiniGame({ gameId, mode: 'sprint' });
+  };
+
+  const handleCompleteMiniGame = (result: {
+    gameId: MiniGameId;
+    mode: 'sprint' | 'arcade';
+    strand: MathStrand;
+    score: number;
+    totalQuestions: number;
+    bestStreak: number;
+    durationSec: number;
+    missed: SprintQuestion[];
+  }) => {
+    const starsEarned = result.score >= 8 ? 3 : result.score >= 5 ? 2 : 1;
+    const nextTodaySprints = todaySprintsDone + 1;
+    const justHitGoal =
+      !dailyGoalMet &&
+      todayPuzzlesDone >= activeChild.dailyPuzzleTarget &&
+      nextTodaySprints >= activeChild.dailySprintTarget;
+    const tokenGain = (result.mode === 'sprint' ? 1 : 0) + (justHitGoal ? 2 : 0);
+
+    const newSession: ActivitySession = {
+      id: makeSafeId('sess'),
+      ownerId: user?.uid ?? 'local_guest',
+      childId: activeChild.id,
+      mode: result.mode,
+      gameId: result.gameId,
+      strand: result.strand,
+      yearBand: activeChildBand,
+      score: result.score,
+      totalQuestions: Math.max(1, result.totalQuestions),
+      bestStreak: result.bestStreak,
+      starsEarned,
+      durationSec: result.durationSec,
+      dateKey: todayKey,
+    };
+
+    // Add up to 3 unique missed questions to Practice
+    const existingPrompts = new Set(
+      state.fixits
+        .filter((f) => f.childId === activeChild.id && !f.resolved)
+        .map((f) => f.prompt),
+    );
+    const newFixIts: FixItItem[] = result.missed
+      .filter((m) => !existingPrompts.has(m.prompt))
+      .slice(0, 3)
+      .map((m) => ({
+        id: makeSafeId('fix'),
+        ownerId: user?.uid ?? 'local_guest',
+        childId: activeChild.id,
+        strand: m.strand,
+        prompt: m.prompt,
+        answer: m.correctAnswer,
+        explanation: m.explanation,
+        yearLevel: m.yearLevel,
+        resolved: false,
+        attempts: 1,
+      }));
+
+    const updatedChild: ChildProfile = {
+      ...activeChild,
+      gameTokens: activeChild.gameTokens + tokenGain,
+      totalStars: activeChild.totalStars + starsEarned,
+      currentStreak: computeNextStreak(activeChild, todayKey),
+      lastActiveDate: todayKey,
+    };
+
+    setState((prev) => ({
+      ...prev,
+      children: prev.children.map((c) => (c.id === activeChild.id ? updatedChild : c)),
+      sessions: [newSession, ...prev.sessions],
+      fixits: [...newFixIts, ...prev.fixits],
+    }));
+
+    if (user) {
+      void createCloudSession(user.uid, newSession);
+      void updateCloudChildRewards(user.uid, activeChild.id, {
+        gameTokens: updatedChild.gameTokens,
+        totalStars: updatedChild.totalStars,
+        currentStreak: updatedChild.currentStreak,
+        lastActiveDate: updatedChild.lastActiveDate,
+      });
+      newFixIts.forEach((f) => {
+        void createCloudFixIt(user.uid, f);
+      });
+    }
+  };
+
+  const handleResolveFixIt = (item: FixItItem, solved: boolean) => {
+    if (item.resolved) return;
+    const nextAttempts = Math.min(100, item.attempts + 1);
+    const starGain = solved ? 2 : 0;
+
+    const updatedChild: ChildProfile = solved
+      ? {
+          ...activeChild,
+          totalStars: activeChild.totalStars + starGain,
+          currentStreak: computeNextStreak(activeChild, todayKey),
+          lastActiveDate: todayKey,
+        }
+      : activeChild;
+
+    const fixSession: ActivitySession | null = solved
+      ? {
+          id: makeSafeId('sess'),
+          ownerId: user?.uid ?? 'local_guest',
+          childId: activeChild.id,
+          mode: 'fixit',
+          gameId: item.id,
+          strand: item.strand,
+          yearBand: yearLevelToBand(item.yearLevel),
+          score: 1,
+          totalQuestions: 1,
+          bestStreak: 1,
+          starsEarned: 2,
+          durationSec: 30,
+          dateKey: todayKey,
+        }
+      : null;
+
+    setState((prev) => ({
+      ...prev,
+      children: prev.children.map((c) => (c.id === activeChild.id ? updatedChild : c)),
+      fixits: prev.fixits.map((f) =>
+        f.id === item.id ? { ...f, resolved: solved, attempts: nextAttempts } : f,
+      ),
+      sessions: fixSession ? [fixSession, ...prev.sessions] : prev.sessions,
+    }));
+
+    if (user) {
+      void updateCloudFixIt(user.uid, item.id, solved, nextAttempts);
+      if (solved) {
+        void updateCloudChildRewards(user.uid, activeChild.id, {
+          gameTokens: updatedChild.gameTokens,
+          totalStars: updatedChild.totalStars,
+          currentStreak: updatedChild.currentStreak,
+          lastActiveDate: updatedChild.lastActiveDate,
+        });
+        if (fixSession) void createCloudSession(user.uid, fixSession);
+      }
+    }
+  };
+
+  const handleOpenPuzzle = (puzzle: StemPuzzle) => {
+    soundFx.tap();
+    setTipsOpen(false);
+    setActiveMiniGame(null);
+    setActivePuzzle(puzzle);
+  };
+
+  const handleNavClick = (tab: AppTab) => {
+    soundFx.tap();
+    setChildMenuOpen(false);
+    setTipsOpen(false);
+    setActivePuzzle(null);
+    setActiveMiniGame(null);
+    setActiveTab(tab);
+  };
+
+  const isInFocusMode = Boolean(activePuzzle || activeMiniGame);
+
+  const completedPuzzleTotal = useMemo(
+    () =>
+      STEM_PUZZLES.filter(
+        (p) => state.progress[`${activeChild.id}_${p.id}`]?.status === 'completed',
+      ).length,
+    [activeChild.id, state.progress],
+  );
+
+  const navItems: [AppTab, string][] = [
+    ['today', 'Home'],
+    ['puzzles', 'Puzzles'],
+    ['minigames', 'Games'],
+  ];
+
+  return (
+    <div className="min-h-screen bg-[#FAF9F6] text-[#1E293B] flex flex-col">
+      {/* Spatially Stable Single-Row Header */}
+      <header className="sticky top-0 z-30 bg-[#FAF9F6]/95 backdrop-blur-sm border-b border-slate-200/75">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+          {/* Zone 1: Calm Wordmark (no subtitle) */}
+          <button
+            type="button"
+            onClick={() => handleNavClick('today')}
+            className="flex items-center gap-2.5 shrink-0 text-left group min-h-[44px]"
+          >
+            <StickCharacter avatar="goofy_fish" mood="happy" size={36} />
+            <span className="font-bold text-base sm:text-lg tracking-tight text-[#1E293B] group-hover:text-[#0D9488] transition-colors whitespace-nowrap">
+              PebblePond Maths
+            </span>
+          </button>
+
+          {/* Zone 2: Spatially Stable 3 Main Links */}
+          <nav
+            aria-label="Primary navigation"
+            className="hidden sm:flex items-center gap-7 text-sm font-semibold"
+          >
+            {navItems.map(([tab, label]) => {
+              const isCurrent = !isInFocusMode && activeTab === tab;
+              return (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => handleNavClick(tab)}
+                  className={`whitespace-nowrap min-h-[44px] inline-flex items-center border-b-2 transition-colors ${
+                    isCurrent
+                      ? 'border-[#0D9488] text-[#1E293B]'
+                      : 'border-transparent text-slate-500 hover:text-[#1E293B]'
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Zone 3: Quiet Low-Contrast Parent Door */}
+          <button
+            type="button"
+            data-tour="parent-space"
+            onClick={() => handleNavClick('parent')}
+            className={`shrink-0 whitespace-nowrap min-h-[44px] inline-flex items-center gap-1.5 px-3 rounded-xl text-xs font-semibold transition-colors ${
+              !isInFocusMode && activeTab === 'parent'
+                ? 'bg-slate-200/80 text-[#1E293B]'
+                : 'text-slate-500 hover:text-[#1E293B] hover:bg-slate-200/50'
+            }`}
+          >
+            <Lock className="w-3.5 h-3.5" />
+            <span>Parents</span>
+          </button>
+        </div>
+
+        {/* Mobile 3-Link Strip */}
+        <nav
+          aria-label="Mobile navigation"
+          className="sm:hidden border-t border-slate-200/70 px-4 flex items-center justify-around text-sm font-semibold"
+        >
+          {navItems.map(([tab, label]) => {
+            const isCurrent = !isInFocusMode && activeTab === tab;
+            return (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => handleNavClick(tab)}
+                className={`whitespace-nowrap min-h-[44px] px-3 inline-flex items-center border-b-2 transition-colors ${
+                  isCurrent
+                    ? 'border-[#0D9488] text-[#1E293B]'
+                    : 'border-transparent text-slate-500'
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </nav>
+      </header>
+
+      {/* Quiet Notice Strip (Sync / System only) */}
+      {notice && (
+        <div className="max-w-5xl w-full mx-auto px-4 sm:px-6 pt-4">
+          <div className="sketch-card rounded-xl px-4 py-2.5 flex items-center justify-between gap-3 text-xs font-medium text-[#1E293B] bg-[#FFFBEB] border-[#FDE68A]">
+            <span className="inline-flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-[#D97706] shrink-0" />
+              {notice}
+            </span>
+            <button
+              type="button"
+              onClick={() => setNotice(null)}
+              className="text-slate-500 hover:text-slate-900 font-semibold min-h-[32px] px-2"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Main Content Container */}
+      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-7 sm:py-9">
+        {cloudLoading ? (
+          <div className="sketch-card rounded-2xl p-10 text-center space-y-3 max-w-md mx-auto">
+            <div className="flex justify-center">
+              <StickCharacter avatar="goofy_fish" mood="thinking" size={76} />
+            </div>
+            <p className="text-sm font-semibold text-slate-700">Opening your puzzle book...</p>
+          </div>
+        ) : activePuzzle ? (
+          <PuzzleStudio
+            key={`${activeChild.id}_${activePuzzle.id}`}
+            puzzle={activePuzzle}
+            existingProgress={state.progress[`${activeChild.id}_${activePuzzle.id}`]}
+            onBack={() => setActivePuzzle(null)}
+            onNextPuzzle={
+              nextPuzzleAfterActive ? () => handleOpenPuzzle(nextPuzzleAfterActive) : undefined
+            }
+            onOpenTips={() => {
+              soundFx.tap();
+              setTipsOpen(true);
+            }}
+            onSaveProgress={handleSavePuzzleProgress}
+          />
+        ) : activeMiniGame ? (
+          <GoofyFishPhysicsArena
+            key={`${activeChild.id}_${activeMiniGame.gameId}_${activeMiniGame.mode}`}
+            gameId={activeMiniGame.gameId}
+            mode={activeMiniGame.mode}
+            childYearLevel={activeChild.yearLevel}
+            childAvatar={activeChild.avatarId}
+            timerMode={activeChild.sprintTimer}
+            onExit={() => setActiveMiniGame(null)}
+            onOpenPractice={() => {
+              soundFx.tap();
+              setActiveMiniGame(null);
+              setActiveTab('fixit');
+            }}
+            onComplete={handleCompleteMiniGame}
+          />
+        ) : activeTab === 'today' ? (
+          <div className="max-w-3xl mx-auto space-y-6">
+            {/* Quiet 1-Line Greeting & Stars */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="relative flex items-center gap-2.5">
+                <h1 className="text-xl sm:text-2xl font-bold text-[#1E293B]">
+                  Hi, {activeChild.name}
+                </h1>
+                {state.children.length > 1 && (
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundFx.tap();
+                        setChildMenuOpen((o) => !o);
+                      }}
+                      className="min-h-[36px] px-2.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-200/60 inline-flex items-center gap-1 transition-colors"
+                    >
+                      <span>Switch</span>
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    </button>
+                    {childMenuOpen && (
+                      <div className="absolute left-0 mt-1.5 w-48 sketch-card-ink rounded-xl p-1.5 z-20 space-y-0.5">
+                        {state.children.map((child) => {
+                          const selected = child.id === activeChild.id;
+                          return (
+                            <button
+                              key={child.id}
+                              type="button"
+                              onClick={() => {
+                                soundFx.tap();
+                                setActiveChildId(child.id);
+                                setChildMenuOpen(false);
+                              }}
+                              className={`w-full min-h-[42px] px-2.5 rounded-lg flex items-center justify-between gap-2 text-left text-sm font-semibold transition-colors ${
+                                selected
+                                  ? 'bg-[#CCFBF1]/50 text-[#0F766E]'
+                                  : 'text-slate-700 hover:bg-slate-100'
+                              }`}
+                            >
+                              <span className="inline-flex items-center gap-2">
+                                <StickCharacter avatar={child.avatarId} size={24} />
+                                <span>{child.name}</span>
+                              </span>
+                              <span className="text-xs font-mono text-slate-400">
+                                Y{child.yearLevel}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center gap-3 text-sm font-mono tabular-nums font-semibold text-slate-600">
+                <span className="inline-flex items-center gap-1 text-[#B45309]">
+                  <Star className="w-4 h-4 fill-[#F59E0B] text-[#F59E0B]" />
+                  {activeChild.totalStars}
+                </span>
+                <span className="text-slate-300" aria-hidden="true">
+                  ·
+                </span>
+                <span className="inline-flex items-center gap-1 text-slate-600">
+                  <Check className="w-4 h-4 text-[#0D9488]" />
+                  {completedPuzzleTotal} solved
+                </span>
+              </div>
+            </div>
+
+            {/* Single Dominant Focal Anchor: Next Up Card */}
+            <section
+              data-tour="next-up"
+              className="sketch-card-ink rounded-3xl p-6 sm:p-8 space-y-5"
+            >
+              <div className="text-xs font-semibold text-[#0D9488] tracking-wide">Next Up</div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+                <div className="flex items-start gap-4 sm:gap-5">
+                  <StickCharacter
+                    avatar={recommendedPuzzle.hostAvatar}
+                    mood="happy"
+                    size={82}
+                    className="shrink-0"
+                  />
+                  <div className="space-y-1.5">
+                    <h2 className="text-2xl sm:text-3xl font-bold text-[#1E293B] tracking-tight">
+                      {recommendedPuzzle.title}
+                    </h2>
+                    <p className="text-base sm:text-[17px] text-slate-600 leading-relaxed max-w-lg">
+                      {recommendedPuzzle.shortHook}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleOpenPuzzle(recommendedPuzzle)}
+                  className="tactile-btn shrink-0 min-h-[52px] px-7 py-3 rounded-2xl bg-[#0D9488] text-white font-semibold text-base hover:bg-[#0F766E] inline-flex items-center justify-center gap-2 shadow-sm"
+                >
+                  <span>Start</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+            </section>
+
+            {/* Calm Practice Banner (Surfaces ONLY when missed questions wait) */}
+            {openFixItCount > 0 && (
+              <section className="rounded-2xl bg-[#FFFBEB] border border-[#FDE68A] px-5 py-4 flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-3.5">
+                  <StickCharacter
+                    avatar="detective_doodle"
+                    mood="thinking"
+                    size={42}
+                    className="shrink-0"
+                  />
+                  <div>
+                    <div className="text-sm font-bold text-[#1E293B]">
+                      Practice · {openFixItCount} tricky question
+                      {openFixItCount === 1 ? '' : 's'} waiting
+                    </div>
+                    <p className="text-xs text-[#92400E] mt-0.5">
+                      No timer — crack them for double stars.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleNavClick('fixit')}
+                  className="tactile-btn min-h-[44px] px-5 py-2 rounded-xl bg-white border border-[#F59E0B]/60 text-[#92400E] text-sm font-semibold hover:bg-[#FEF3C7]/60 inline-flex items-center gap-1.5"
+                >
+                  <span>Practise</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </section>
+            )}
+
+            {/* Two Quiet Doors: Puzzles & Games */}
+            <section data-tour="two-doors" className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <button
+                type="button"
+                onClick={() => handleNavClick('puzzles')}
+                className="tactile-btn sketch-card rounded-2xl p-6 text-left hover:border-[#0D9488] group flex flex-col justify-between gap-4 min-h-[144px]"
+              >
+                <div className="flex items-start gap-4">
+                  <div className="w-12 h-12 rounded-xl bg-[#F3F2EE] flex items-center justify-center shrink-0">
+                    <StrandSketchIcon strand="number" size={30} />
+                  </div>
+                  <div className="space-y-1">
+                    <h3 className="text-lg font-bold text-[#1E293B] group-hover:text-[#0D9488] transition-colors">
+                      Puzzles
+                    </h3>
+                    <p className="text-sm text-slate-600">
+                      {STEM_PUZZLES.length} hands-on boards · {completedPuzzleTotal} done
+                    </p>
+                  </div>
+                </div>
+                <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#0D9488]">
+                  <span>Browse puzzles</span>
+                  <ArrowRight className="w-4 h-4" />
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleNavClick('minigames')}
+                className="tactile-btn sketch-card rounded-2xl p-6 text-left hover:border-[#0D9488] group flex flex-col justify-between gap-4 min-h-[144px]"
+              >
+                <div className="flex items-start gap-4">
+                  <div className="w-12 h-12 rounded-xl bg-[#F3F2EE] flex items-center justify-center shrink-0">
+                    <StickCharacter avatar="stick_hopper" mood="happy" size={38} />
+                  </div>
+                  <div className="space-y-1">
+                    <h3 className="text-lg font-bold text-[#1E293B] group-hover:text-[#0D9488] transition-colors">
+                      Games
+                    </h3>
+                    <p className="text-sm text-slate-600">
+                      3 calm stick-figure maths games
+                    </p>
+                  </div>
+                </div>
+                <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#0D9488]">
+                  <span>Play a game</span>
+                  <ArrowRight className="w-4 h-4" />
+                </span>
+              </button>
+            </section>
+          </div>
+        ) : activeTab === 'puzzles' ? (
+          <div className="space-y-6">
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <h1 className="text-2xl sm:text-3xl font-bold text-[#1E293B]">Puzzles</h1>
+                <p className="text-sm text-slate-600 mt-1">
+                  {completedPuzzleTotal} of {STEM_PUZZLES.length} solved — move coins, tiles, and
+                  shapes to crack each board.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  soundFx.tap();
+                  setTipsOpen(true);
+                }}
+                className="tactile-btn min-h-[44px] px-4 py-2 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700 hover:border-[#0D9488] hover:text-[#0D9488] inline-flex items-center gap-2"
+              >
+                <BookOpen className="w-4 h-4" />
+                <span>Puzzle Tips</span>
+              </button>
+            </div>
+
+            {/* Clean Year & Topic Filters */}
+            <div className="flex flex-wrap items-center justify-between gap-3 py-1">
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                {activeChild.difficultyLock === 'year-band-only' ? (
+                  <span className="font-semibold text-[#0D9488] py-2">
+                    {YEAR_BAND_META[activeChildBand].label}
+                  </span>
+                ) : (
+                  (
+                    [
+                      ['all', 'All Years'],
+                      ['y1_2', 'Years 1–2'],
+                      ['y3_4', 'Years 3–4'],
+                      ['y5_6', 'Years 5–6'],
+                    ] as [YearBand | 'all', string][]
+                  ).map(([band, label]) => (
+                    <button
+                      key={band}
+                      type="button"
+                      onClick={() => {
+                        soundFx.tap();
+                        setBandFilter(band);
+                      }}
+                      className={`tactile-btn min-h-[40px] px-3.5 rounded-xl font-semibold transition-colors ${
+                        effectiveBandFilter === band
+                          ? 'bg-[#1E293B] text-white'
+                          : 'bg-white border border-slate-200 text-slate-700 hover:border-slate-300'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                {(
+                  [
+                    ['all', 'All Topics'],
+                    ['number', STRAND_META.number.kidLabel],
+                    ['logic', STRAND_META.logic.kidLabel],
+                    ['money', STRAND_META.money.kidLabel],
+                    ['shape', STRAND_META.shape.kidLabel],
+                  ] as [MathStrand | 'all', string][]
+                ).map(([strand, label]) => (
+                  <button
+                    key={strand}
+                    type="button"
+                    onClick={() => {
+                      soundFx.tap();
+                      setStrandFilter(strand);
+                    }}
+                    className={`tactile-btn min-h-[40px] px-3.5 rounded-xl font-semibold transition-colors ${
+                      strandFilter === strand
+                        ? 'bg-[#0D9488] text-white'
+                        : 'bg-white border border-slate-200 text-slate-700 hover:border-slate-300'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Breathable Puzzle Cards Grid */}
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+              {filteredPuzzles.map((puzzle) => {
+                const prog = state.progress[`${activeChild.id}_${puzzle.id}`];
+                const isDone = prog?.status === 'completed';
+                const stars = prog?.stars ?? 0;
+                const foundCount = prog?.solvedWays.length ?? 0;
+
+                return (
+                  <button
+                    key={puzzle.id}
+                    type="button"
+                    onClick={() => handleOpenPuzzle(puzzle)}
+                    className="tactile-btn sketch-card rounded-2xl p-5 text-left flex flex-col justify-between gap-4 hover:border-[#0D9488] group"
+                  >
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between text-xs text-slate-500">
+                        <span>
+                          {puzzle.recommendedYears} · {STRAND_META[puzzle.strand].kidLabel}
+                        </span>
+                        {isDone && (
+                          <span className="inline-flex items-center gap-1 font-semibold text-[#0D9488]">
+                            <Check className="w-4 h-4" />
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-start gap-3.5">
+                        <StickCharacter
+                          avatar={puzzle.hostAvatar}
+                          mood={isDone ? 'celebrate' : 'idle'}
+                          size={48}
+                          className="shrink-0"
+                        />
+                        <div className="space-y-1">
+                          <h2 className="text-base font-bold text-[#1E293B] group-hover:text-[#0D9488] transition-colors">
+                            {puzzle.title}
+                          </h2>
+                          <p className="text-sm text-slate-600 leading-relaxed">
+                            {puzzle.shortHook}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+                      <span className="font-mono tabular-nums text-slate-500">
+                        {isDone
+                          ? 'Solved'
+                          : foundCount > 0
+                            ? `${foundCount} of ${puzzle.targetWaysCount} found`
+                            : 'Open →'}
+                      </span>
+                      <span className="inline-flex items-center gap-0.5">
+                        {[1, 2, 3].map((n) => (
+                          <Star
+                            key={n}
+                            className={`w-4 h-4 ${
+                              n <= stars
+                                ? 'fill-[#F59E0B] text-[#F59E0B]'
+                                : 'text-slate-200'
+                            }`}
+                          />
+                        ))}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : activeTab === 'minigames' ? (
+          <div className="space-y-6">
+            <div>
+              <h1 className="text-2xl sm:text-3xl font-bold text-[#1E293B]">Games</h1>
+              <p className="text-sm text-slate-600 mt-1">
+                Pick a stick-figure game. Questions are set for Year {activeChild.yearLevel}.
+              </p>
+            </div>
+
+            {openFixItCount > 0 && (
+              <div className="rounded-2xl bg-[#FFFBEB] border border-[#FDE68A] px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+                <span className="text-sm font-medium text-[#92400E]">
+                  {openFixItCount} tricky question{openFixItCount === 1 ? '' : 's'} waiting in
+                  Practice for double stars.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleNavClick('fixit')}
+                  className="tactile-btn min-h-[40px] px-4 rounded-xl bg-white border border-[#F59E0B]/60 text-[#92400E] text-xs font-semibold hover:bg-[#FEF3C7]/60 inline-flex items-center gap-1"
+                >
+                  <span>Go to Practice</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+              {GOOFY_MINI_GAMES.map((game) => {
+                const gameSessions = childSessions.filter((s) => s.gameId === game.id);
+                const bestScore = gameSessions.reduce((m, s) => Math.max(m, s.score), 0);
+
+                return (
+                  <div
+                    key={game.id}
+                    className="sketch-card rounded-2xl p-6 flex flex-col justify-between gap-6"
+                  >
+                    <div className="space-y-4">
+                      <div className="flex items-center justify-between">
+                        <StickCharacter
+                          avatar={MINI_GAME_MASCOTS[game.id]}
+                          mood="hop"
+                          size={64}
+                        />
+                        {gameSessions.length > 0 && (
+                          <span className="text-xs font-mono tabular-nums text-slate-500">
+                            Best {bestScore}/10
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <h2 className="text-xl font-bold text-[#1E293B]">{game.title}</h2>
+                        <p className="text-sm text-slate-600 leading-relaxed">{game.tagline}</p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleLaunchMiniGame(game.id)}
+                      className="tactile-btn w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#0D9488] text-white text-sm font-semibold hover:bg-[#0F766E]"
+                    >
+                      <span>Play</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : activeTab === 'fixit' ? (
+          <FixItDeck
+            items={childFixIts}
+            childAvatar={activeChild.avatarId}
+            onResolveFixIt={handleResolveFixIt}
+            onOpenMiniGames={() => handleNavClick('minigames')}
+          />
+        ) : activeTab === 'guide' ? (
+          <StrategyGuide onLaunchPuzzle={handleOpenPuzzle} />
+        ) : (
+          <ParentSpace
+            family={state.family}
+            childrenList={state.children}
+            activeChildId={activeChild.id}
+            progressMap={state.progress}
+            fixits={state.fixits}
+            sessions={state.sessions}
+            isCloudSynced={Boolean(user)}
+            onSelectChild={(id) => setActiveChildId(id)}
+            onCreateChild={handleCreateChild}
+            onUpdateChildControls={handleUpdateChildControls}
+            onDeleteChild={handleDeleteChild}
+            onUpdatePin={handleUpdatePin}
+            onToggleSound={handleToggleSound}
+            onLaunchPuzzleForChild={(childId, puzzle) => {
+              setActiveChildId(childId);
+              setActiveTab('puzzles');
+              setActivePuzzle(puzzle);
+            }}
+            onSignInGoogle={handleSignInGoogle}
+            onSignOut={handleSignOut}
+            onExitParent={() => setActiveTab('today')}
+          />
+        )}
+      </main>
+
+      {/* Quiet Footer Utilities (Sound & On-Demand Quick Tour) */}
+      {!isInFocusMode && activeTab !== 'parent' && (
+        <footer className="border-t border-slate-200/70 py-4">
+          <div className="max-w-5xl mx-auto px-4 sm:px-6 flex items-center justify-center gap-6 text-xs font-medium text-slate-500">
+            <button
+              type="button"
+              onClick={() => handleToggleSound(!state.family.soundEnabled)}
+              className="min-h-[40px] px-2.5 rounded-lg inline-flex items-center gap-1.5 hover:text-[#1E293B] transition-colors"
+            >
+              {state.family.soundEnabled ? (
+                <Volume2 className="w-4 h-4" />
+              ) : (
+                <VolumeX className="w-4 h-4" />
+              )}
+              <span>{state.family.soundEnabled ? 'Sound On' : 'Sound Off'}</span>
+            </button>
+
+            <span className="text-slate-300" aria-hidden="true">
+              ·
+            </span>
+
+            <button
+              type="button"
+              onClick={() => {
+                soundFx.tap();
+                setActivePuzzle(null);
+                setActiveMiniGame(null);
+                setActiveTab('today');
+                setTourOpen(true);
+              }}
+              className="min-h-[40px] px-2.5 rounded-lg inline-flex items-center gap-1.5 hover:text-[#1E293B] transition-colors"
+            >
+              <HelpCircle className="w-4 h-4" />
+              <span>Quick Tour</span>
+            </button>
+          </div>
+        </footer>
+      )}
+
+      {/* Calm Puzzle Tips Modal */}
+      {tipsOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-[2px] flex items-center justify-center p-4 sm:p-6"
+          onClick={() => setTipsOpen(false)}
+        >
+          <div
+            className="bg-[#FAF9F6] border border-slate-200 rounded-3xl max-w-4xl w-full max-h-[85vh] overflow-y-auto p-6 sm:p-8 shadow-xl space-y-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-end">
+              <button
+                type="button"
+                onClick={() => setTipsOpen(false)}
+                aria-label="Close Puzzle Tips"
+                className="min-h-[44px] min-w-[44px] rounded-xl border border-slate-200 bg-white text-slate-600 hover:text-[#1E293B] inline-flex items-center justify-center"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <StrategyGuide onLaunchPuzzle={handleOpenPuzzle} />
+          </div>
+        </div>
+      )}
+
+      {/* On-Demand Quick Tour (Driver.js) */}
+      <GettingStartedTour
+        open={tourOpen && authReady && !cloudLoading && !isInFocusMode && activeTab === 'today'}
+        childName={activeChild.name}
+        childAvatar={activeChild.avatarId}
+        onClose={() => setTourOpen(false)}
+      />
+    </div>
+  );
+}

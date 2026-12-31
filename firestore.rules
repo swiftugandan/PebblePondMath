@@ -1,0 +1,343 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable hardened primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwnerUid(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isVerifiedOwnerUid(uid) {
+      return isVerifiedUser() && request.auth.uid == uid;
+    }
+
+    function familyOwnedByCaller(uid) {
+      return exists(/databases/$(database)/documents/families/$(uid))
+        && get(/databases/$(database)/documents/families/$(uid)).data.ownerId == request.auth.uid;
+    }
+
+    function childExistsInFamily(uid, childId) {
+      return exists(/databases/$(database)/documents/families/$(uid)/children/$(childId));
+    }
+
+    function isValidDateKey(val) {
+      return val is string && val.size() == 10 && val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    // Pillar 2: Standalone entity validation blueprints
+    function isValidFamily(data, uid) {
+      return data.keys().hasAll([
+          'ownerId', 'parentName', 'parentPin', 'pinClaimed', 'soundEnabled', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'parentName', 'parentPin', 'pinClaimed', 'soundEnabled', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == uid
+        && data.parentName is string && data.parentName.size() >= 1 && data.parentName.size() <= 80
+        && data.parentPin is string && data.parentPin.size() == 4 && data.parentPin.matches('^[0-9]{4}$')
+        && data.pinClaimed is bool
+        && data.soundEnabled is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChildProfile(data, uid) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'avatarId', 'yearLevel', 'dailyPuzzleTarget', 'dailySprintTarget',
+          'difficultyLock', 'sprintTimer', 'arcadeEnabled', 'gameTokens', 'totalStars',
+          'currentStreak', 'lastActiveDate', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'avatarId', 'yearLevel', 'dailyPuzzleTarget', 'dailySprintTarget',
+          'difficultyLock', 'sprintTimer', 'arcadeEnabled', 'gameTokens', 'totalStars',
+          'currentStreak', 'lastActiveDate', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 40
+        && data.avatarId is string && data.avatarId.size() <= 32
+        && data.avatarId in ['goofy_fish', 'stick_hopper', 'detective_doodle', 'space_tripod', 'noodle_runner', 'roller_sprout']
+        && data.yearLevel is int && data.yearLevel >= 1 && data.yearLevel <= 6
+        && data.dailyPuzzleTarget is int && data.dailyPuzzleTarget >= 1 && data.dailyPuzzleTarget <= 10
+        && data.dailySprintTarget is int && data.dailySprintTarget >= 1 && data.dailySprintTarget <= 10
+        && data.difficultyLock is string && data.difficultyLock.size() <= 24
+        && data.difficultyLock in ['unlocked', 'year-band-only']
+        && data.sprintTimer is string && data.sprintTimer.size() <= 16
+        && data.sprintTimer in ['untimed', '90s', '60s', '45s']
+        && data.arcadeEnabled is bool
+        && data.gameTokens is int && data.gameTokens >= 0 && data.gameTokens <= 9999
+        && data.totalStars is int && data.totalStars >= 0 && data.totalStars <= 99999
+        && data.currentStreak is int && data.currentStreak >= 0 && data.currentStreak <= 3650
+        && isValidDateKey(data.lastActiveDate)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPuzzleProgress(data, uid) {
+      return data.keys().hasAll([
+          'ownerId', 'childId', 'puzzleId', 'status', 'stars', 'hintsUsed',
+          'solvedWays', 'extensionSolved', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'childId', 'puzzleId', 'status', 'stars', 'hintsUsed',
+          'solvedWays', 'extensionSolved', 'reflectionStrategy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == uid
+        && isValidId(data.childId)
+        && data.puzzleId is string && data.puzzleId.size() >= 1 && data.puzzleId.size() <= 64
+        && data.puzzleId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.status is string && data.status.size() <= 20
+        && data.status in ['in_progress', 'completed']
+        && data.stars is int && data.stars >= 0 && data.stars <= 3
+        && data.hintsUsed is int && data.hintsUsed >= 0 && data.hintsUsed <= 3
+        && data.solvedWays is list && data.solvedWays.size() <= 20
+        && (data.solvedWays.size() == 0 || (data.solvedWays[0] is string && data.solvedWays[0].size() <= 80))
+        && data.extensionSolved is bool
+        && (!('reflectionStrategy' in data) || (
+          data.reflectionStrategy is string
+          && data.reflectionStrategy.size() <= 20
+          && data.reflectionStrategy in ['systematic', 'trial', 'patterns', 'clues', 'visualise']
+        ))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFixItItem(data, uid) {
+      return data.keys().hasAll([
+          'ownerId', 'childId', 'strand', 'prompt', 'answer', 'explanation',
+          'yearLevel', 'resolved', 'attempts', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'childId', 'strand', 'prompt', 'answer', 'explanation',
+          'yearLevel', 'resolved', 'attempts', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == uid
+        && isValidId(data.childId)
+        && data.strand is string && data.strand.size() <= 20
+        && data.strand in ['number', 'logic', 'money', 'shape']
+        && data.prompt is string && data.prompt.size() >= 1 && data.prompt.size() <= 240
+        && data.answer is string && data.answer.size() >= 1 && data.answer.size() <= 40
+        && data.explanation is string && data.explanation.size() >= 1 && data.explanation.size() <= 320
+        && data.yearLevel is int && data.yearLevel >= 1 && data.yearLevel <= 6
+        && data.resolved is bool
+        && data.attempts is int && data.attempts >= 1 && data.attempts <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidActivitySession(data, uid) {
+      return data.keys().hasAll([
+          'ownerId', 'childId', 'mode', 'gameId', 'strand', 'yearBand',
+          'score', 'totalQuestions', 'bestStreak', 'starsEarned', 'durationSec', 'dateKey', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'childId', 'mode', 'gameId', 'strand', 'yearBand',
+          'score', 'totalQuestions', 'bestStreak', 'starsEarned', 'durationSec', 'dateKey', 'createdAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == uid
+        && isValidId(data.childId)
+        && data.mode is string && data.mode.size() <= 16
+        && data.mode in ['puzzle', 'sprint', 'arcade', 'fixit']
+        && data.gameId is string && data.gameId.size() >= 1 && data.gameId.size() <= 64
+        && data.gameId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.strand is string && data.strand.size() <= 20
+        && data.strand in ['number', 'logic', 'money', 'shape']
+        && data.yearBand is string && data.yearBand.size() <= 12
+        && data.yearBand in ['y1_2', 'y3_4', 'y5_6']
+        && data.score is int && data.score >= 0 && data.score <= 500
+        && data.totalQuestions is int && data.totalQuestions >= 1 && data.totalQuestions <= 500
+        && data.bestStreak is int && data.bestStreak >= 0 && data.bestStreak <= 500
+        && data.starsEarned is int && data.starsEarned >= 0 && data.starsEarned <= 10
+        && data.durationSec is int && data.durationSec >= 0 && data.durationSec <= 7200
+        && isValidDateKey(data.dateKey)
+        && data.createdAt is timestamp;
+    }
+
+    // Root Family Account
+    match /families/{uid} {
+      allow get: if isOwnerUid(uid) && isValidId(uid);
+      allow list: if false;
+      allow create: if isVerifiedOwnerUid(uid)
+        && isValidId(uid)
+        && isValidFamily(incoming(), uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedOwnerUid(uid)
+        && isValidId(uid)
+        && isValidFamily(incoming(), uid)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['parentPin', 'pinClaimed', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['soundEnabled', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['parentName', 'soundEnabled', 'updatedAt'])
+        );
+      allow delete: if false;
+
+      // Child Profiles subcollection
+      match /children/{childId} {
+        allow get: if isOwnerUid(uid) && isValidId(uid) && isValidId(childId)
+          && resource.data.ownerId == request.auth.uid;
+        allow list: if isOwnerUid(uid) && isValidId(uid)
+          && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwnerUid(uid)
+          && isValidId(uid)
+          && isValidId(childId)
+          && isValidChildProfile(incoming(), uid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && familyOwnedByCaller(uid);
+        allow update: if isVerifiedOwnerUid(uid)
+          && isValidId(uid)
+          && isValidId(childId)
+          && isValidChildProfile(incoming(), uid)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && familyOwnedByCaller(uid)
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'avatarId', 'yearLevel', 'dailyPuzzleTarget', 'dailySprintTarget',
+              'difficultyLock', 'sprintTimer', 'arcadeEnabled', 'updatedAt'
+            ])
+            || incoming().diff(existing()).affectedKeys().hasOnly([
+              'gameTokens', 'totalStars', 'currentStreak', 'lastActiveDate', 'updatedAt'
+            ])
+            || incoming().diff(existing()).affectedKeys().hasOnly([
+              'gameTokens', 'updatedAt'
+            ])
+          );
+        allow delete: if isVerifiedOwnerUid(uid)
+          && isValidId(uid)
+          && isValidId(childId)
+          && resource.data.ownerId == request.auth.uid
+          && familyOwnedByCaller(uid);
+      }
+
+      // Puzzle Progress subcollection
+      match /progress/{progressId} {
+        allow get: if isOwnerUid(uid) && isValidId(uid) && isValidId(progressId)
+          && resource.data.ownerId == request.auth.uid;
+        allow list: if isOwnerUid(uid) && isValidId(uid)
+          && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwnerUid(uid)
+          && isValidId(uid)
+          && isValidId(progressId)
+          && isValidPuzzleProgress(incoming(), uid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && familyOwnedByCaller(uid)
+          && childExistsInFamily(uid, incoming().childId);
+        allow update: if isVerifiedOwnerUid(uid)
+          && isValidId(uid)
+          && isValidId(progressId)
+          && isValidPuzzleProgress(incoming(), uid)
+          && incoming().ownerId == existing().ownerId
+          && incoming().childId == existing().childId
+          && incoming().puzzleId == existing().puzzleId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && familyOwnedByCaller(uid)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'stars', 'hintsUsed', 'solvedWays', 'extensionSolved', 'reflectionStrategy', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwnerUid(uid)
+          && isValidId(uid)
+          && isValidId(progressId)
+          && resource.data.ownerId == request.auth.uid
+          && familyOwnedByCaller(uid);
+      }
+
+      // Fix-It Retry Queue subcollection
+      match /fixits/{fixItId} {
+        allow get: if isOwnerUid(uid) && isValidId(uid) && isValidId(fixItId)
+          && resource.data.ownerId == request.auth.uid;
+        allow list: if isOwnerUid(uid) && isValidId(uid)
+          && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwnerUid(uid)
+          && isValidId(uid)
+          && isValidId(fixItId)
+          && isValidFixItItem(incoming(), uid)
+          && incoming().resolved == false
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && familyOwnedByCaller(uid)
+          && childExistsInFamily(uid, incoming().childId);
+        allow update: if isVerifiedOwnerUid(uid)
+          && isValidId(uid)
+          && isValidId(fixItId)
+          && isValidFixItItem(incoming(), uid)
+          && existing().resolved == false
+          && incoming().ownerId == existing().ownerId
+          && incoming().childId == existing().childId
+          && incoming().prompt == existing().prompt
+          && incoming().answer == existing().answer
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && familyOwnedByCaller(uid)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['resolved', 'attempts', 'updatedAt']);
+        allow delete: if isVerifiedOwnerUid(uid)
+          && isValidId(uid)
+          && isValidId(fixItId)
+          && resource.data.ownerId == request.auth.uid
+          && familyOwnedByCaller(uid);
+      }
+
+      // Activity Sessions subcollection (append-only)
+      match /sessions/{sessionId} {
+        allow get: if isOwnerUid(uid) && isValidId(uid) && isValidId(sessionId)
+          && resource.data.ownerId == request.auth.uid;
+        allow list: if isOwnerUid(uid) && isValidId(uid)
+          && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwnerUid(uid)
+          && isValidId(uid)
+          && isValidId(sessionId)
+          && isValidActivitySession(incoming(), uid)
+          && incoming().createdAt == request.time
+          && familyOwnedByCaller(uid)
+          && childExistsInFamily(uid, incoming().childId);
+        allow update: if false;
+        allow delete: if isVerifiedOwnerUid(uid)
+          && isValidId(uid)
+          && isValidId(sessionId)
+          && resource.data.ownerId == request.auth.uid
+          && familyOwnedByCaller(uid);
+      }
+    }
+  }
+}
