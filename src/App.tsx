@@ -5,6 +5,7 @@ import {
   Check,
   ChevronDown,
   HelpCircle,
+  Info,
   Lock,
   Sparkles,
   Star,
@@ -15,6 +16,7 @@ import {
 import { FixItDeck, StrategyGuide } from './components/FixItAndGuideView';
 import { GettingStartedTour } from './components/GettingStartedTour';
 import { GOOFY_MINI_GAMES, GoofyFishPhysicsArena } from './components/GoofyFishPhysicsArena';
+import { LandingPage } from './components/LandingPage';
 import { ParentSpace } from './components/ParentSpace';
 import { PuzzleStudio } from './components/PuzzleStudio';
 import { StickCharacter, StrandSketchIcon } from './components/StickFigures';
@@ -65,6 +67,8 @@ import type {
   YearBand,
 } from './types';
 
+const WELCOME_SEEN_KEY = 'pebblepond_welcome_seen_v1';
+
 const MINI_GAME_MASCOTS: Record<MiniGameId, AvatarId> = {
   stepping_stones: 'stick_hopper',
   hop_across: 'noodle_runner',
@@ -105,6 +109,13 @@ export default function App() {
   const [tipsOpen, setTipsOpen] = useState<boolean>(false);
   const [childMenuOpen, setChildMenuOpen] = useState<boolean>(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [showLanding, setShowLanding] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(WELCOME_SEEN_KEY) !== '1';
+    } catch {
+      return true;
+    }
+  });
 
   // Close open overlays smoothly on Escape
   useEffect(() => {
@@ -622,6 +633,56 @@ export default function App() {
     ['puzzles', 'Puzzles'],
     ['minigames', 'Games'],
   ];
+
+  const dismissLanding = () => {
+    try {
+      window.localStorage.setItem(WELCOME_SEEN_KEY, '1');
+    } catch {
+      // Ignore private-mode storage blocks
+    }
+    setShowLanding(false);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
+
+  if (showLanding) {
+    return (
+      <LandingPage
+        soundEnabled={state.family.soundEnabled}
+        onToggleSound={handleToggleSound}
+        onStartPlaying={() => {
+          dismissLanding();
+          setActivePuzzle(null);
+          setActiveMiniGame(null);
+          setActiveTab('today');
+        }}
+        onOpenPuzzle={(puzzle) => {
+          dismissLanding();
+          setActiveMiniGame(null);
+          setActiveTab('puzzles');
+          setActivePuzzle(puzzle);
+        }}
+        onOpenGames={() => {
+          dismissLanding();
+          setActivePuzzle(null);
+          setActiveMiniGame(null);
+          setActiveTab('minigames');
+        }}
+        onOpenParentSpace={() => {
+          dismissLanding();
+          setActivePuzzle(null);
+          setActiveMiniGame(null);
+          setActiveTab('parent');
+        }}
+        onStartTour={() => {
+          dismissLanding();
+          setActivePuzzle(null);
+          setActiveMiniGame(null);
+          setActiveTab('today');
+          setTourOpen(true);
+        }}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#FAF9F6] text-[#1E293B] flex flex-col">
@@ -1279,6 +1340,26 @@ export default function App() {
             >
               <HelpCircle className="w-4 h-4" />
               <span>Quick Tour</span>
+            </button>
+
+            <span className="text-slate-300" aria-hidden="true">
+              ·
+            </span>
+
+            <button
+              type="button"
+              onClick={() => {
+                soundFx.tap();
+                setTipsOpen(false);
+                setChildMenuOpen(false);
+                setTourOpen(false);
+                setShowLanding(true);
+                window.scrollTo({ top: 0, behavior: 'auto' });
+              }}
+              className="min-h-[40px] px-2.5 rounded-lg inline-flex items-center gap-1.5 hover:text-[#1E293B] transition-colors"
+            >
+              <Info className="w-4 h-4" />
+              <span>About</span>
             </button>
           </div>
         </footer>

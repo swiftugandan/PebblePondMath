@@ -1,6 +1,6 @@
 {
   "name": "PebblePond Maths",
-  "description": "Playful stick-figure sketchbook maths playground for ages 6 to 10 turning the UK STEM Key Stages 1 and 2 Mathematical Challenges into interactive puzzles, GoofyFish-style physics mini-games, and a PIN-locked Parental View.",
+  "description": "Hands-on UK KS1 and KS2 maths puzzles for ages 6 to 10. Explore 20 interactive boards, calm pond mini-games, gentle clues, and a PIN-locked Parent Space.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

@@ -1,20 +1,119 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-GB">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>PebblePond Maths — Goofy Stick-Figure KS1 &amp; KS2 Maths Playground</title>
+    <title>PebblePond Maths — Hands-On UK KS1 &amp; KS2 Maths Puzzle Book</title>
     <meta
       name="description"
-      content="Playful stick-figure sketchbook maths playground for ages 6 to 10 turning the UK STEM Key Stages 1 and 2 Mathematical Challenges into interactive puzzles, GoofyFish-style physics mini-games, and a PIN-locked Parental View."
+      content="Hands-on UK KS1 and KS2 maths puzzles for ages 6 to 10. Explore 20 interactive boards, calm pond mini-games, gentle clues, and a PIN-locked Parent Space."
     />
-    <meta property="og:title" content="PebblePond Maths — Goofy Stick-Figure KS1 &amp; KS2 Maths Playground" />
+    <meta name="robots" content="index, follow" />
+    <meta name="theme-color" content="#FAF9F6" />
+    <meta name="application-name" content="PebblePond Maths" />
+    <meta name="apple-mobile-web-app-title" content="PebblePond Maths" />
+
+    <!-- App Icons & Favicons -->
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+
+    <!-- OpenGraph Social Card -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="PebblePond Maths" />
+    <meta property="og:locale" content="en_GB" />
+    <meta property="og:title" content="PebblePond Maths — Hands-On UK KS1 &amp; KS2 Maths Puzzle Book" />
     <meta
       property="og:description"
-      content="Interactive UK STEM KS1 &amp; KS2 maths puzzles, stick-figure physics sprints, Rough Notes scratchpad, and a PIN-protected Parental View."
+      content="Hands-on UK KS1 and KS2 maths puzzles for ages 6 to 10. Explore 20 interactive boards, calm pond mini-games, gentle clues, and a PIN-locked Parent Space."
     />
-    <meta property="og:type" content="website" />
+    <meta property="og:image" content="/og-card.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Watercolor illustration of the PebblePond teal fish swimming beside an open dot-grid maths sketchbook, wooden number tiles, and British coins"
+    />
+
+    <!-- Twitter / X Social Card -->
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="PebblePond Maths — Hands-On UK KS1 &amp; KS2 Maths Puzzle Book" />
+    <meta
+      name="twitter:description"
+      content="Hands-on UK KS1 and KS2 maths puzzles for ages 6 to 10. Explore 20 interactive boards, calm pond mini-games, gentle clues, and a PIN-locked Parent Space."
+    />
+    <meta name="twitter:image" content="/og-card.jpg" />
+    <meta
+      name="twitter:image:alt"
+      content="PebblePond Maths storybook illustration with the teal pond fish, wooden number tiles, British coins, and open maths notebook"
+    />
+
+    <!-- Schema.org Structured Data -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "PebblePond Maths",
+        "applicationCategory": "EducationalApplication",
+        "operatingSystem": "All",
+        "inLanguage": "en-GB",
+        "description": "Hands-on UK KS1 and KS2 maths puzzles for ages 6 to 10. Explore 20 interactive boards, calm pond mini-games, gentle clues, and a PIN-locked Parent Space.",
+        "educationalUse": ["practice", "problem solving", "self assessment"],
+        "audience": {
+          "@type": "EducationalAudience",
+          "educationalRole": "student",
+          "suggestedMinAge": 6,
+          "suggestedMaxAge": 10
+        },
+        "featureList": [
+          "20 interactive UK KS1 and KS2 maths puzzle boards inspired by DfEE 0083/2000",
+          "3 stick-figure pond mini-games with optional untimed mode",
+          "Calm Practice retry deck with non-spoiler clues and fresh twin questions",
+          "PIN-locked Parent Space with 83-challenge reference guide and optional cloud sync"
+        ],
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "GBP"
+        }
+      }
+    </script>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "What ages and UK school years is PebblePond Maths designed for?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "PebblePond Maths is designed for children aged 6 to 10 across UK Years 1–2 (Key Stage 1), Years 3–4, and Years 5–6 (Key Stage 2), adapted from the classic Department for Education Mathematical Challenges book."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How do clues work when a child gets stuck on a puzzle?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Each puzzle offers three progressive clue steps. Clues 1 and 2 give gentle thinking nudges without spoiling the answer and keep all 3 stars; only opening the Step 3 worked example adjusts the score to 2 stars."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does PebblePond Maths have ads or require an account to start?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "PebblePond Maths is completely ad-free and starts immediately on your device with no sign-up required. Parents can optionally sign in with Google inside the PIN-locked Parent Space to sync sibling profiles across devices."
+            }
+          }
+        ]
+      }
+    </script>
+
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -22,7 +121,7 @@
       rel="stylesheet"
     />
   </head>
-  <body class="bg-[#F7F9FB] text-[#1E293B] antialiased selection:bg-[#0D9488]/20 selection:text-[#0F172A]">
+  <body class="bg-[#FAF9F6] text-[#1E293B] antialiased selection:bg-[#0D9488]/20 selection:text-[#0F172A]">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

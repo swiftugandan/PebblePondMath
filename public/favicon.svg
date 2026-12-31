@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- Warm paper rounded badge -->
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="#FAF9F6" stroke="#D6D3CD" stroke-width="2.5" />
+  <!-- Gentle pond ripple arcs -->
+  <path d="M 18 47 Q 32 52 46 47" fill="none" stroke="#99F6E4" stroke-width="2.6" stroke-linecap="round" />
+  <path d="M 24 52 Q 32 55 40 52" fill="none" stroke="#5EEAD4" stroke-width="2.2" stroke-linecap="round" />
+  <!-- Tail fin (warm marigold) -->
+  <path d="M 23 30 L 10 20 Q 14 30 10 40 Z" fill="#F59E0B" stroke="#1E293B" stroke-width="2.6" stroke-linejoin="round" />
+  <!-- Dorsal fin (warm marigold) -->
+  <path d="M 26 22 Q 33 13 40 21 Z" fill="#F59E0B" stroke="#1E293B" stroke-width="2.6" stroke-linejoin="round" />
+  <!-- Ventral fin -->
+  <path d="M 32 39 L 27 45 Q 34 45 38 40 Z" fill="#F59E0B" stroke="#1E293B" stroke-width="2.2" stroke-linejoin="round" />
+  <!-- Pond teal fish body -->
+  <path d="M 20 30 Q 29 17 44 22 Q 53 26 54 31 Q 52 38 42 40 Q 29 42 20 30 Z" fill="#0D9488" stroke="#1E293B" stroke-width="2.8" stroke-linejoin="round" />
+  <!-- Pectoral fin -->
+  <path d="M 33 32 Q 28 31 28 36 Q 33 37 37 34 Z" fill="#F59E0B" stroke="#1E293B" stroke-width="2.2" stroke-linejoin="round" />
+  <!-- Gill line -->
+  <path d="M 41 25 Q 39 31 41 36" fill="none" stroke="#1E293B" stroke-width="2" stroke-linecap="round" />
+  <!-- Friendly eye -->
+  <circle cx="46" cy="28" r="3.4" fill="#FFFFFF" stroke="#1E293B" stroke-width="1.8" />
+  <circle cx="46.8" cy="28" r="1.6" fill="#1E293B" />
+  <!-- Smile -->
+  <path d="M 48 34 Q 51 34 53 32" fill="none" stroke="#1E293B" stroke-width="2" stroke-linecap="round" />
+</svg>
