@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Lightbulb,
   Pencil,
+  Printer,
   RotateCcw,
   Sparkles,
   Star,
@@ -16,6 +17,13 @@ import { PROBLEM_STRATEGIES, STRAND_META } from '../data/stemCurriculum';
 import { soundFx } from '../lib/doodleSoundFx';
 import { usePointerDrag } from '../lib/usePointerDrag';
 import type { PuzzleProgress, StemPuzzle, StickMood, StrategyId } from '../types';
+import { BalanceBarsBoard } from './boards/BalanceBarsBoard';
+import { GridLabBoard } from './boards/GridLabBoard';
+import { LogicSimBoard } from './boards/LogicSimBoard';
+import { MathWorkbenchBoard } from './boards/MathWorkbenchBoard';
+import { CelebrationStarburst } from './boards/SketchProps';
+import { TileGraphBoard } from './boards/TileGraphBoard';
+import { PrintPreviewModal } from './PrintableWorksheet';
 import { RoughNotesOverlay } from './RoughNotesOverlay';
 import { StickCharacter, UkCoinSketch } from './StickFigures';
 
@@ -39,6 +47,7 @@ const SYM_STYLE_MAP: Record<SymColor, { bg: string; border: string; text: string
 interface PuzzleStudioProps {
   puzzle: StemPuzzle;
   existingProgress?: PuzzleProgress;
+  childName?: string;
   onBack: () => void;
   onNextPuzzle?: () => void;
   onOpenTips?: () => void;
@@ -56,6 +65,7 @@ interface PuzzleStudioProps {
 export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
   puzzle,
   existingProgress,
+  childName,
   onBack,
   onNextPuzzle,
   onOpenTips,
@@ -67,6 +77,10 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
   const [clueGateWarned, setClueGateWarned] = useState<boolean>(false);
   const [clueDrawerOpen, setClueDrawerOpen] = useState<boolean>(false);
   const [notesOpen, setNotesOpen] = useState(false);
+  const [printOpen, setPrintOpen] = useState(false);
+  const [resetSignal, setResetSignal] = useState<number>(0);
+  const [burstKey, setBurstKey] = useState<number>(0);
+  const [feedbackSeq, setFeedbackSeq] = useState<number>(0);
   const [mood, setMood] = useState<StickMood>('idle');
   const [feedback, setFeedback] = useState<{ kind: 'info' | 'good' | 'nudge'; text: string } | null>(
     null,
@@ -114,6 +128,9 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
   const [countB, setCountB] = useState<number>(
     Number((puzzle.config.itemB as { min?: number } | undefined)?.min ?? 1),
   );
+  const [countC, setCountC] = useState<number>(
+    Number((puzzle.config.itemC as { min?: number } | undefined)?.min ?? 1),
+  );
   // 6. spatial_sum
   const isCross = puzzle.config.mode === 'cross';
   const [spatialSlots, setSpatialSlots] = useState<Array<number | null>>(
@@ -141,15 +158,21 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
     if (clueGateWarned) setClueGateWarned(false);
   };
 
-  const recordDiscovery = (wayKey: string, successText: string) => {
+  const recordDiscovery = (rawWayKey: string, successText: string) => {
+    const wayKey = rawWayKey.slice(0, 78);
     if (solvedWays.includes(wayKey)) {
       soundFx.splash();
       setMood('thinking');
+      setFeedbackSeq((s) => s + 1);
       setFeedback({ kind: 'nudge', text: `You already found "${wayKey}"! Try a different way.` });
       return;
     }
-    const nextWays = [...solvedWays, wayKey];
+    // Cap solvedWays cleanly to <= 20 entries to respect Firestore security rules
+    const nextWays =
+      solvedWays.length < 20 ? [...solvedWays, wayKey] : solvedWays;
     setSolvedWays(nextWays);
+    setBurstKey((k) => k + 1);
+    setFeedbackSeq((s) => s + 1);
     const nowDone = nextWays.length >= puzzle.targetWaysCount;
     if (nowDone) {
       soundFx.fanfare();
@@ -403,16 +426,38 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
   // ==================== MANIPULATIVE RENDERERS ====================
 
   const renderPinCardCombo = () => {
-    const mode = String(puzzle.config.mode);
-    const items = (puzzle.config.items as number[]) || [];
-    const targets = (puzzle.config.targets as number[]) || [12];
-    const exactPick = puzzle.config.exactPick as number | undefined;
+    const mode = String(puzzle.config.mode ?? 'cards');
+    const items =
+      (puzzle.config.items as number[] | undefined) ??
+      (puzzle.config.pool as number[] | undefined) ??
+      [];
+    const allowRepeat = mode === 'repeat_throws';
+    const rangeMin = puzzle.config.rangeMin as number | undefined;
+    const rangeMax = puzzle.config.rangeMax as number | undefined;
+    const targets: number[] =
+      (puzzle.config.targets as number[] | undefined) ??
+      (puzzle.config.validTotals as number[] | undefined) ??
+      (typeof puzzle.config.targetSum === 'number'
+        ? [puzzle.config.targetSum]
+        : typeof rangeMin === 'number' && typeof rangeMax === 'number'
+          ? Array.from({ length: rangeMax - rangeMin + 1 }, (_, i) => rangeMin + i)
+          : [12]);
+    const exactPick =
+      (puzzle.config.exactPick as number | undefined) ??
+      (puzzle.config.pickCount as number | undefined);
     const sum = pickedNums.reduce((a, b) => a + b, 0);
 
     const toggleItem = (n: number) => {
       soundFx.tap();
       markBoardMove();
       setMood('idle');
+      if (allowRepeat) {
+        setPickedNums((prev) => {
+          if (exactPick && prev.length >= exactPick) return prev;
+          return [...prev, n];
+        });
+        return;
+      }
       setPickedNums((prev) => {
         if (prev.includes(n)) return prev.filter((x) => x !== n);
         if (exactPick && prev.length >= exactPick) return prev;
@@ -424,13 +469,21 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
       if (exactPick && pickedNums.length !== exactPick) {
         soundFx.splash();
         setMood('oops');
-        setFeedback({ kind: 'nudge', text: `Pick exactly ${exactPick} cards first!` });
+        setFeedback({
+          kind: 'nudge',
+          text: allowRepeat
+            ? `Throw all ${exactPick} bean-bags first!`
+            : `Pick exactly ${exactPick} cards first!`,
+        });
         return;
       }
       if (!exactPick && pickedNums.length < 2) {
         soundFx.splash();
         setMood('oops');
-        setFeedback({ kind: 'nudge', text: 'Knock down at least 2 pins first!' });
+        setFeedback({
+          kind: 'nudge',
+          text: mode === 'bowling' ? 'Knock down at least 2 pins first!' : 'Pick at least 2 cards first!',
+        });
         return;
       }
       if (!targets.includes(sum)) {
@@ -438,26 +491,39 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
         setMood('oops');
         setFeedback({
           kind: 'nudge',
-          text: `Your total is ${sum}. Aim for ${targets.join(', ')}!`,
+          text: `Your total is ${sum}. Aim for ${
+            typeof rangeMin === 'number' && typeof rangeMax === 'number'
+              ? `${rangeMin} to ${rangeMax}`
+              : targets.join(', ')
+          }!`,
         });
         return;
       }
       const sorted = [...pickedNums].sort((a, b) => a - b);
       const key =
-        mode === 'bowling' ? `Score ${sum}: ${sorted.join(' + ')}` : `${sorted.join(' + ')} = ${sum}`;
-      recordDiscovery(key, `Nice one: ${key}!`);
+        mode === 'bowling'
+          ? `Score ${sum}: ${sorted.join(' + ')}`
+          : mode === 'pair_totals' || mode === 'range_totals'
+            ? `Total ${sum}`
+            : `${sorted.join(' + ')} = ${sum}`;
+      recordDiscovery(key, `Nice one: ${sorted.join(' + ')} = ${sum}!`);
       setPickedNums([]);
     };
 
     return (
       <div className="space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-3 bg-[#F3F2EE] px-4 py-3 rounded-xl border border-slate-200">
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-[#F3F2EE] px-4 py-3 rounded-xl">
           <div className="text-sm text-slate-700">
             Total:{' '}
             <span className="font-mono font-bold text-lg text-[#0D9488] tabular-nums">{sum}</span>
             {exactPick && (
               <span className="ml-3 text-xs text-slate-500 font-mono tabular-nums">
-                ({pickedNums.length}/{exactPick} cards)
+                ({pickedNums.length}/{exactPick} {allowRepeat ? 'throws' : 'cards'})
+              </span>
+            )}
+            {allowRepeat && pickedNums.length > 0 && (
+              <span className="ml-2 font-mono text-xs text-slate-600">
+                [{pickedNums.join(' + ')}]
               </span>
             )}
           </div>
@@ -477,7 +543,7 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
               onClick={handleCheck}
               className="tactile-btn min-h-[44px] px-5 text-sm font-semibold text-white bg-[#0D9488] rounded-xl hover:bg-[#0F766E]"
             >
-              {mode === 'bowling' ? 'Check Throw' : 'Check Hand'}
+              {mode === 'bowling' ? 'Check Throw' : allowRepeat ? 'Check Buckets' : 'Check Hand'}
             </button>
           </div>
         </div>
@@ -498,6 +564,26 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
                 >
                   Score {t}: {foundForTarget}/2 {doneTarget ? '✓' : ''}
                 </div>
+              );
+            })}
+          </div>
+        )}
+
+        {(mode === 'pair_totals' || mode === 'range_totals') && (
+          <div className="flex flex-wrap justify-center gap-1.5">
+            {targets.map((t) => {
+              const done = solvedWays.includes(`Total ${t}`);
+              return (
+                <span
+                  key={t}
+                  className={`px-2.5 py-1 rounded-lg border font-mono text-xs font-bold tabular-nums ${
+                    done
+                      ? 'bg-[#CCFBF1]/60 border-[#0D9488] text-[#0F766E]'
+                      : 'bg-white border-slate-200 text-slate-500'
+                  }`}
+                >
+                  {t} {done ? '✓' : ''}
+                </span>
               );
             })}
           </div>
@@ -546,9 +632,10 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
             })}
           </div>
         ) : (
-          <div className="grid grid-cols-5 gap-3 py-4">
+          <div className={`grid gap-3 py-4 ${items.length <= 4 ? 'grid-cols-4 max-w-md mx-auto' : 'grid-cols-4 sm:grid-cols-5'}`}>
             {items.map((card) => {
-              const active = pickedNums.includes(card);
+              const countHere = pickedNums.filter((x) => x === card).length;
+              const active = countHere > 0;
               return (
                 <button
                   key={card}
@@ -562,7 +649,13 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
                 >
                   <span>{card}</span>
                   <span className="text-[11px] font-sans font-medium text-slate-500 mt-1">
-                    {active ? 'Picked' : 'Tap'}
+                    {allowRepeat
+                      ? countHere > 0
+                        ? `×${countHere} thrown`
+                        : 'Throw'
+                      : active
+                        ? 'Picked'
+                        : 'Tap'}
                   </span>
                 </button>
               );
@@ -628,7 +721,7 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
 
       return (
         <div className="space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3 bg-[#F3F2EE] px-4 py-3 rounded-xl border border-slate-200">
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-[#F3F2EE] px-4 py-3 rounded-xl">
             <div className="text-sm text-slate-700">
               Total in bags:{' '}
               <span
@@ -771,7 +864,7 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
 
     return (
       <div className="space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3 bg-[#F3F2EE] px-4 py-3 rounded-xl border border-slate-200">
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-[#F3F2EE] px-4 py-3 rounded-xl">
           <div className="text-sm text-slate-700 flex flex-wrap items-center gap-3">
             <span>
               Total:{' '}
@@ -992,7 +1085,7 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
           })}
         </div>
 
-        <div className="space-y-2.5 bg-[#F3F2EE] p-4 rounded-xl border border-slate-200 text-sm">
+        <div className="space-y-2.5 bg-[#F3F2EE] p-4 rounded-xl text-sm">
           <div className="flex items-center justify-between">
             <span className="text-slate-700">1. First three coins total 27p</span>
             <span
@@ -1148,18 +1241,36 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
   };
 
   const renderCrewBuilder = () => {
-    const unitName = String(puzzle.config.unitName ?? 'units');
+    const unitName = String(puzzle.config.unitName ?? puzzle.config.totalLabel ?? 'units');
+    const formatMoney = Boolean(puzzle.config.formatMoney);
+    const exactTotalCount = puzzle.config.exactTotalCount as number | undefined;
+    const requireMoreB = Boolean(puzzle.config.requireMoreB);
     const targetTotal = Number(puzzle.config.targetTotal ?? 23);
-    const itemA = puzzle.config.itemA as { name: string; value: number; min: number; max: number };
-    const itemB = puzzle.config.itemB as { name: string; value: number; min: number; max: number };
+    const itemA = puzzle.config.itemA as { name: string; value: number; min: number; max: number; unit?: string };
+    const itemB = puzzle.config.itemB as { name: string; value: number; min: number; max: number; unit?: string };
+    const itemC = puzzle.config.itemC as
+      | { name: string; value: number; min: number; max: number; unit?: string }
+      | undefined;
+
     const totalA = countA * itemA.value;
     const totalB = countB * itemB.value;
-    const grand = totalA + totalB;
+    const totalC = itemC ? countC * itemC.value : 0;
+    const grand = totalA + totalB + totalC;
+    const totalItemsCount = countA + countB + (itemC ? countC : 0);
+
+    const fmtVal = (v: number) =>
+      formatMoney ? `£${(v / 100).toFixed(2)}` : `${v} ${unitName}`;
 
     const renderUnitPictorial = (value: number, accent: string) => {
+      if (value > 12 || formatMoney) {
+        return (
+          <span className="font-mono text-xs font-bold text-[#1E293B]">
+            {formatMoney ? `£${(value / 100).toFixed(2)}` : `${value}`}
+          </span>
+        );
+      }
       const lowerUnit = unitName.toLowerCase();
       if (lowerUnit.includes('star')) {
-        // Fireworks: 3 or 4 crisp gold stars
         return (
           <svg width="36" height="24" viewBox="0 0 36 24" aria-hidden="true">
             {Array.from({ length: value }).map((_, i) => {
@@ -1179,11 +1290,10 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
         );
       }
       if (lowerUnit.includes('wheel')) {
-        // Toy Shop: 3 or 5 sketched wheels
         return (
           <svg width="40" height="22" viewBox="0 0 40 22" aria-hidden="true">
             {Array.from({ length: value }).map((_, i) => {
-              const cols = value <= 3 ? 3 : 3;
+              const cols = 3;
               const row = Math.floor(i / cols);
               const col = i % cols;
               const cx = 8 + col * 12 + (row === 1 ? 6 : 0);
@@ -1199,7 +1309,6 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
         );
       }
       if (lowerUnit.includes('leg')) {
-        // Spaceship: little alien dome with 2 or 3 visible legs
         return (
           <svg width="34" height="24" viewBox="0 0 34 24" aria-hidden="true">
             <ellipse cx="17" cy="9" rx="9" ry="6" fill="#FFFFFF" stroke="#1E293B" strokeWidth="1.6" />
@@ -1223,7 +1332,6 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
           </svg>
         );
       }
-      // Spots (Zids 4 spots, Zods 9 spots) or generic countable dots
       const cols = value <= 4 ? 2 : 3;
       const rows = Math.ceil(value / cols);
       return (
@@ -1250,33 +1358,75 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
     };
 
     const checkCrew = () => {
+      if (requireMoreB && countB <= countA) {
+        soundFx.splash();
+        setMood('thinking');
+        setFeedback({
+          kind: 'nudge',
+          text: `Remember: you need MORE ${itemB.name}s (${countB}) than ${itemA.name}s (${countA})!`,
+        });
+        return;
+      }
+      if (exactTotalCount && totalItemsCount !== exactTotalCount) {
+        soundFx.splash();
+        setMood('thinking');
+        setFeedback({
+          kind: 'nudge',
+          text: `You have ${totalItemsCount} items altogether — you need EXACTLY ${exactTotalCount} items AND ${fmtVal(targetTotal)}!`,
+        });
+        return;
+      }
       if (grand !== targetTotal) {
         soundFx.splash();
         setMood('oops');
         setFeedback({
           kind: 'nudge',
-          text: `Current total is ${grand} ${unitName} (${
-            grand < targetTotal ? `${targetTotal - grand} too few` : `${grand - targetTotal} too many`
+          text: `Current total is ${fmtVal(grand)} (${
+            grand < targetTotal
+              ? `${fmtVal(targetTotal - grand)} too low`
+              : `${fmtVal(grand - targetTotal)} too high`
           }).`,
         });
         return;
       }
-      const key = `${countA} ${itemA.name}s + ${countB} ${itemB.name}s`;
-      recordDiscovery(key, `Spot on! ${key} = ${targetTotal} ${unitName}!`);
+      const key = itemC
+        ? `${countA}L + ${countB}M + ${countC}S`
+        : `${countA} ${itemA.name}s + ${countB} ${itemB.name}s`;
+      recordDiscovery(key, `Spot on! ${key} = ${fmtVal(targetTotal)}!`);
     };
+
+    const cards = [
+      { item: itemA, count: countA, setCount: setCountA, accent: '#0D9488', tint: '#CCFBF1' },
+      { item: itemB, count: countB, setCount: setCountB, accent: '#0284C7', tint: '#E0F2FE' },
+      ...(itemC
+        ? [{ item: itemC, count: countC, setCount: setCountC, accent: '#D97706', tint: '#FEF3C7' }]
+        : []),
+    ];
 
     return (
       <div className="space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3 bg-[#F3F2EE] px-4 py-3 rounded-xl border border-slate-200">
-          <div className="font-mono text-sm text-slate-700 tabular-nums">
-            ({countA} × {itemA.value}) + ({countB} × {itemB.value}) ={' '}
-            <span
-              className={`text-lg font-bold ${
-                grand === targetTotal ? 'text-[#0D9488]' : 'text-[#1E293B]'
-              }`}
-            >
-              {grand} / {targetTotal} {unitName}
+          <div className="font-mono text-sm text-slate-700 tabular-nums space-x-3">
+            <span>
+              Total:{' '}
+              <span
+                className={`text-lg font-bold ${
+                  grand === targetTotal ? 'text-[#0D9488]' : 'text-[#1E293B]'
+                }`}
+              >
+                {fmtVal(grand)}
+              </span>{' '}
+              / {fmtVal(targetTotal)}
             </span>
+            {exactTotalCount && (
+              <span
+                className={`text-xs font-bold ${
+                  totalItemsCount === exactTotalCount ? 'text-[#0D9488]' : 'text-slate-600'
+                }`}
+              >
+                · Count: {totalItemsCount}/{exactTotalCount}
+              </span>
+            )}
           </div>
           <button
             type="button"
@@ -1287,20 +1437,30 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
           </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {[
-            { item: itemA, count: countA, setCount: setCountA, accent: '#0D9488', tint: '#CCFBF1' },
-            { item: itemB, count: countB, setCount: setCountB, accent: '#0284C7', tint: '#E0F2FE' },
-          ].map(({ item, count, setCount, accent, tint }) => (
+        <div className={`grid grid-cols-1 ${itemC ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-4`}>
+          {cards.map(({ item, count, setCount, accent, tint }) => (
             <div key={item.name} className="sketch-card rounded-xl p-4 space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <div>
                   <h4 className="font-semibold text-slate-900">{item.name}</h4>
                   <p className="text-xs text-slate-500 font-mono">
-                    {item.value} {unitName} each · min {item.min}
+                    {formatMoney ? `£${(item.value / 100).toFixed(2)}` : `${item.value} ${unitName}`} each · min {item.min}
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
+                  {item.max >= 20 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundFx.tap();
+                        markBoardMove();
+                        setCount((c) => Math.max(item.min, c - 5));
+                      }}
+                      className="px-2 h-10 rounded-lg border border-slate-300 bg-white font-mono text-xs font-bold text-slate-600 hover:bg-slate-100"
+                    >
+                      −5
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -1326,26 +1486,45 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
                   >
                     +
                   </button>
+                  {item.max >= 20 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundFx.tap();
+                        markBoardMove();
+                        setCount((c) => Math.min(item.max, c + 5));
+                      }}
+                      className="px-2 h-10 rounded-lg border border-slate-300 bg-white font-mono text-xs font-bold text-slate-600 hover:bg-slate-100"
+                    >
+                      +5
+                    </button>
+                  )}
                 </div>
               </div>
 
-              {/* Pictorial CPA units so children can visually skip-count */}
-              <div className="flex flex-wrap gap-2 min-h-[68px] p-2.5 rounded-lg bg-slate-50 border border-slate-200">
-                {Array.from({ length: count }).map((_, idx) => (
+              <div className="flex flex-wrap gap-1.5 min-h-[58px] p-2.5 rounded-lg bg-slate-50 border border-slate-200 items-center">
+                {Array.from({ length: Math.min(count, 16) }).map((_, idx) => (
                   <div
                     key={idx}
-                    className="px-2 py-1.5 rounded-lg border flex flex-col items-center justify-center gap-0.5"
+                    className="px-2 py-1 rounded-lg border flex flex-col items-center justify-center gap-0.5"
                     style={{ backgroundColor: tint, borderColor: accent, color: '#1E293B' }}
                   >
                     {renderUnitPictorial(item.value, accent)}
-                    <span className="font-mono text-[11px] font-bold leading-none">
-                      {item.value}
-                    </span>
+                    {item.value <= 12 && !formatMoney && (
+                      <span className="font-mono text-[11px] font-bold leading-none">
+                        {item.value}
+                      </span>
+                    )}
                   </div>
                 ))}
+                {count > 16 && (
+                  <span className="text-xs font-mono font-bold text-slate-500 pl-1">
+                    +{count - 16} more
+                  </span>
+                )}
               </div>
               <p className="text-xs text-slate-600 font-mono tabular-nums">
-                Total here: {count * item.value} {unitName}
+                Subtotal: {fmtVal(count * item.value)}
               </p>
             </div>
           ))}
@@ -2303,6 +2482,82 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
         return renderPartitionScale();
       case 'remainder_detective':
         return renderRemainderDetective();
+      case 'grid_lab':
+        return (
+          <GridLabBoard
+            puzzle={puzzle}
+            solvedWays={solvedWays}
+            resetSignal={resetSignal}
+            onMarkMove={markBoardMove}
+            onDiscovery={recordDiscovery}
+            onNudge={(text, m = 'thinking') => {
+              soundFx.splash();
+              setMood(m);
+              setFeedback({ kind: 'nudge', text });
+            }}
+          />
+        );
+      case 'tile_graph':
+        return (
+          <TileGraphBoard
+            puzzle={puzzle}
+            solvedWays={solvedWays}
+            resetSignal={resetSignal}
+            onMarkMove={markBoardMove}
+            onDiscovery={recordDiscovery}
+            onNudge={(text, m = 'thinking') => {
+              soundFx.splash();
+              setMood(m);
+              setFeedback({ kind: 'nudge', text });
+            }}
+          />
+        );
+      case 'logic_sim':
+        return (
+          <LogicSimBoard
+            puzzle={puzzle}
+            solvedWays={solvedWays}
+            resetSignal={resetSignal}
+            onMarkMove={markBoardMove}
+            onDiscovery={recordDiscovery}
+            onNudge={(text, m = 'thinking') => {
+              soundFx.splash();
+              setMood(m);
+              setFeedback({ kind: 'nudge', text });
+            }}
+          />
+        );
+      case 'balance_bars':
+        return (
+          <BalanceBarsBoard
+            puzzle={puzzle}
+            solvedWays={solvedWays}
+            resetSignal={resetSignal}
+            onMarkMove={markBoardMove}
+            onDiscovery={recordDiscovery}
+            onNudge={(text, m = 'thinking') => {
+              soundFx.splash();
+              setMood(m);
+              setFeedback({ kind: 'nudge', text });
+            }}
+          />
+        );
+      case 'math_workbench':
+        return (
+          <MathWorkbenchBoard
+            puzzle={puzzle}
+            solvedWays={solvedWays}
+            resetSignal={resetSignal}
+            onMarkMove={markBoardMove}
+            onDiscovery={recordDiscovery}
+            onNudge={(text, m = 'thinking') => {
+              soundFx.splash();
+              setMood(m);
+              setFeedbackSeq((s) => s + 1);
+              setFeedback({ kind: 'nudge', text });
+            }}
+          />
+        );
       default:
         return null;
     }
@@ -2311,6 +2566,7 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
   const resetBoard = () => {
     cancelDrag();
     soundFx.erase();
+    setResetSignal((s) => s + 1);
     setPickedNums([]);
     setCoinTray([]);
     setBags([1, 2, 3, 9]);
@@ -2320,6 +2576,7 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
     setSelectedSymIdx(null);
     setCountA(Number((puzzle.config.itemA as { min?: number } | undefined)?.min ?? 1));
     setCountB(Number((puzzle.config.itemB as { min?: number } | undefined)?.min ?? 1));
+    setCountC(Number((puzzle.config.itemC as { min?: number } | undefined)?.min ?? 1));
     setSpatialSlots(
       isCross
         ? [null, null, null, null, null]
@@ -2485,6 +2742,18 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
             type="button"
             onClick={() => {
               soundFx.tap();
+              setPrintOpen(true);
+            }}
+            className="tactile-btn min-h-[44px] inline-flex items-center gap-1.5 px-3.5 rounded-xl text-xs font-semibold border whitespace-nowrap bg-white text-slate-700 border-slate-200 hover:border-[#0D9488] hover:text-[#0D9488]"
+            aria-label="Print puzzle on paper"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            <span>Print</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              soundFx.tap();
               setNotesOpen((o) => !o);
             }}
             className={`tactile-btn min-h-[44px] inline-flex items-center gap-1.5 px-3.5 rounded-xl text-xs font-semibold border whitespace-nowrap ${
@@ -2522,7 +2791,7 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
         <div className="flex items-start justify-between gap-5 pb-5 border-b border-slate-200/80">
           <div className="space-y-2">
             <div className="text-xs font-semibold text-slate-500">
-              {STRAND_META[puzzle.strand].kidLabel} · {puzzle.recommendedYears}
+              #{puzzle.dfeeNumber} · {STRAND_META[puzzle.strand].kidLabel} · {puzzle.recommendedYears}
             </div>
             <h1 className="text-2xl sm:text-3xl font-bold text-[#1E293B] tracking-tight">
               {puzzle.title}
@@ -2531,7 +2800,8 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
               {puzzle.storyPrompt}
             </p>
           </div>
-          <div className="hidden sm:block shrink-0 pt-1">
+          <div className="hidden sm:block shrink-0 pt-1 relative">
+            <CelebrationStarburst burstKey={burstKey} />
             <StickCharacter avatar={puzzle.hostAvatar} mood={mood} size={78} />
           </div>
         </div>
@@ -2634,10 +2904,11 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
         {/* Inline Feedback */}
         {feedback && (
           <div
+            key={`${feedback.kind}-${feedbackSeq}-${feedback.text.slice(0, 16)}`}
             className={`px-4 py-3.5 rounded-2xl border text-sm font-medium flex items-center gap-2.5 ${
               feedback.kind === 'good'
-                ? 'bg-[#CCFBF1]/45 border-[#0D9488]/50 text-[#0F766E]'
-                : 'bg-[#FFFBEB] border-[#F59E0B]/50 text-[#92400E]'
+                ? 'bg-[#CCFBF1]/45 border-[#0D9488]/50 text-[#0F766E] animate-tile-pop'
+                : 'bg-[#FFFBEB] border-[#F59E0B]/50 text-[#92400E] animate-nudge-shake'
             }`}
           >
             {feedback.kind === 'good' ? (
@@ -2868,6 +3139,13 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
         </section>
       )}
       {renderDragGhost()}
+      <PrintPreviewModal
+        open={printOpen}
+        puzzles={[puzzle]}
+        allowAnswerKey={false}
+        childName={childName}
+        onClose={() => setPrintOpen(false)}
+      />
     </div>
   );
 };

@@ -10,6 +10,7 @@ import {
   Lock,
   MessageCircle,
   Plus,
+  Printer,
   Settings,
   Trash2,
   Users,
@@ -37,12 +38,14 @@ import type {
   YearBand,
 } from '../types';
 import { ModernSelect } from './ModernSelect';
+import { PrintPreviewModal } from './PrintableWorksheet';
 import { AVATAR_OPTIONS, StickCharacter, StrandSketchIcon } from './StickFigures';
 
 interface ParentSpaceProps {
   family: FamilySettings;
   childrenList: ChildProfile[];
   activeChildId: string;
+  initialTab?: ParentTab;
   progressMap: Record<string, PuzzleProgress>;
   fixits: FixItItem[];
   sessions: ActivitySession[];
@@ -66,6 +69,7 @@ export const ParentSpace: React.FC<ParentSpaceProps> = ({
   family,
   childrenList,
   activeChildId,
+  initialTab = 'mastery',
   progressMap,
   fixits,
   sessions,
@@ -92,12 +96,18 @@ export const ParentSpace: React.FC<ParentSpaceProps> = ({
   const [resetChallenge, setResetChallenge] = useState<{ a: number; b: number }>({ a: 14, b: 3 });
   const [resetAnswer, setResetAnswer] = useState('');
   const [resetError, setResetError] = useState('');
-  const [parentTab, setParentTab] = useState<ParentTab>('mastery');
+  const [parentTab, setParentTab] = useState<ParentTab>(initialTab);
 
-  // Inspecting child in Parent View
+  // Inspecting child in Parent View vs currently active player in Kid View
   const [inspectChildId, setInspectChildId] = useState(activeChildId);
   const inspectedChild =
     childrenList.find((c) => c.id === inspectChildId) ?? childrenList[0];
+  const activeChild =
+    childrenList.find((c) => c.id === activeChildId) ?? childrenList[0];
+
+  useEffect(() => {
+    setParentTab(initialTab);
+  }, [initialTab]);
 
   useEffect(() => {
     if (!unlocked) {
@@ -114,10 +124,49 @@ export const ParentSpace: React.FC<ParentSpaceProps> = ({
   const [newYear, setNewYear] = useState<number>(3);
   const [newAvatar, setNewAvatar] = useState<AvatarId>('stick_hopper');
 
-  // Answer key filter state
+  // Answer key filter & printable worksheet pack state
   const [answerSearch, setAnswerSearch] = useState('');
   const [answerBand, setAnswerBand] = useState<YearBand | 'all'>('all');
   const [showFull83, setShowFull83] = useState(false);
+  const [selectedPrintIds, setSelectedPrintIds] = useState<string[]>([]);
+  const [printPackPuzzles, setPrintPackPuzzles] = useState<StemPuzzle[] | null>(null);
+
+  const toggleSelectPrint = (puzzleId: string) => {
+    soundFx.tap();
+    setSelectedPrintIds((prev) =>
+      prev.includes(puzzleId) ? prev.filter((id) => id !== puzzleId) : [...prev, puzzleId],
+    );
+  };
+
+  const openPrintPack = (puzzlesToPrint: StemPuzzle[]) => {
+    if (puzzlesToPrint.length === 0) return;
+    soundFx.tap();
+    setPrintPackPuzzles(puzzlesToPrint);
+  };
+
+  const openQuick4UnsolvedPack = () => {
+    if (!inspectedChild) {
+      openPrintPack(STEM_PUZZLES.slice(0, 4));
+      return;
+    }
+    const band: YearBand =
+      inspectedChild.yearLevel <= 2 ? 'y1_2' : inspectedChild.yearLevel <= 4 ? 'y3_4' : 'y5_6';
+    const unsolvedInBand = STEM_PUZZLES.filter(
+      (p) =>
+        p.yearBand === band &&
+        progressMap[`${inspectedChild.id}_${p.id}`]?.status !== 'completed',
+    );
+    const unsolvedAny = STEM_PUZZLES.filter(
+      (p) => progressMap[`${inspectedChild.id}_${p.id}`]?.status !== 'completed',
+    );
+    const pool =
+      unsolvedInBand.length >= 4
+        ? unsolvedInBand
+        : unsolvedAny.length > 0
+          ? [...unsolvedInBand, ...unsolvedAny.filter((p) => !unsolvedInBand.includes(p))]
+          : STEM_PUZZLES;
+    openPrintPack(pool.slice(0, 4));
+  };
 
   // Settings PIN change state
   const [nextPinDraft, setNextPinDraft] = useState('');
@@ -583,9 +632,10 @@ export const ParentSpace: React.FC<ParentSpaceProps> = ({
           <button
             type="button"
             onClick={onExitParent}
-            className="px-4 py-2 rounded-lg bg-[#1E293B] text-white text-xs font-semibold hover:bg-slate-800"
+            className="tactile-btn min-h-[40px] px-4 py-2 rounded-xl bg-[#1E293B] text-white text-xs font-semibold hover:bg-slate-800 inline-flex items-center gap-1.5"
           >
-            Back to Kid View
+            <span>Play as {activeChild?.name ?? 'Child'}</span>
+            <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>
@@ -627,25 +677,38 @@ export const ParentSpace: React.FC<ParentSpaceProps> = ({
           ))}
         </div>
 
-        {/* Child selector inside Parent Space */}
-        {childrenList.length > 0 && (
-          <div className="flex items-center gap-2 text-xs">
-            <span className="text-slate-500 font-medium">Child:</span>
+        {/* Child report selector inside Parent Space */}
+        {childrenList.length > 0 && inspectedChild && (
+          <div className="flex flex-wrap items-center gap-2.5 text-xs">
+            <span className="text-slate-500 font-medium">Viewing report:</span>
             <ModernSelect
-              value={inspectedChild?.id ?? ''}
+              value={inspectedChild.id}
               onChange={(val) => setInspectChildId(val)}
-              ariaLabel="Select child profile to inspect"
+              ariaLabel="Select child report to view"
               size="sm"
               align="right"
               fullWidth={false}
-              className="min-w-[170px]"
+              className="min-w-[176px]"
               options={childrenList.map((c) => ({
                 value: c.id,
                 label: c.name,
-                meta: `Year ${c.yearLevel}`,
+                meta: c.id === activeChildId ? `Y${c.yearLevel} · Playing` : `Year ${c.yearLevel}`,
                 icon: <StickCharacter avatar={c.avatarId} size={22} />,
               }))}
             />
+            {inspectedChild.id !== activeChildId && (
+              <button
+                type="button"
+                onClick={() => {
+                  soundFx.tap();
+                  onSelectChild(inspectedChild.id);
+                  flashSaved(`${inspectedChild.name} is now the active player.`);
+                }}
+                className="min-h-[36px] px-2.5 rounded-lg text-xs font-semibold text-[#0F766E] hover:bg-[#CCFBF1]/40 transition-colors whitespace-nowrap"
+              >
+                Switch active player to {inspectedChild.name}
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -900,15 +963,24 @@ export const ParentSpace: React.FC<ParentSpaceProps> = ({
               return (
                 <div
                   key={child.id}
-                  className="sketch-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4"
+                  className={`sketch-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4 transition-colors ${
+                    isActive ? 'border-[#0D9488] bg-[#CCFBF1]/15' : ''
+                  }`}
                 >
                   <div className="flex items-center gap-3.5">
-                    <StickCharacter avatar={child.avatarId} mood="idle" size={56} />
+                    <StickCharacter
+                      avatar={child.avatarId}
+                      mood={isActive ? 'happy' : 'idle'}
+                      size={56}
+                    />
                     <div>
                       <div className="flex items-center gap-2">
                         <h3 className="font-bold text-base text-[#1E293B]">{child.name}</h3>
                         {isActive && (
-                          <span className="text-xs font-semibold text-[#0D9488]">· Active</span>
+                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#0F766E]">
+                            <CheckCircle2 className="w-3.5 h-3.5 text-[#0D9488]" />
+                            <span>Playing now</span>
+                          </span>
                         )}
                       </div>
                       <p className="text-xs text-slate-500 font-mono tabular-nums">
@@ -917,17 +989,29 @@ export const ParentSpace: React.FC<ParentSpaceProps> = ({
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onSelectChild(child.id);
-                        setInspectChildId(child.id);
-                        flashSaved(`Switched active learner to ${child.name}.`);
-                      }}
-                      className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                    >
-                      Set Active
-                    </button>
+                    {isActive ? (
+                      <button
+                        type="button"
+                        onClick={onExitParent}
+                        className="tactile-btn min-h-[40px] px-3.5 py-1.5 rounded-xl bg-[#0D9488] text-white text-xs font-semibold hover:bg-[#0F766E] inline-flex items-center gap-1.5"
+                      >
+                        <span>Continue playing</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundFx.tap();
+                          onSelectChild(child.id);
+                          setInspectChildId(child.id);
+                          flashSaved(`Switched active learner to ${child.name}.`);
+                        }}
+                        className="tactile-btn min-h-[40px] px-3.5 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-[#1E293B] hover:border-[#0D9488] hover:text-[#0F766E]"
+                      >
+                        Play as {child.name}
+                      </button>
+                    )}
                     {childrenList.length > 1 && (
                       <button
                         type="button"
@@ -1032,9 +1116,56 @@ export const ParentSpace: React.FC<ParentSpaceProps> = ({
         </div>
       )}
 
-      {/* TAB 3: STEM CURRICULUM & ANSWER KEY */}
+      {/* TAB 3: STEM CURRICULUM, ANSWER KEY & PRINTABLE PACKS */}
       {parentTab === 'answers' && (
         <div className="space-y-5">
+          {/* Printable Worksheet Pack Builder Bar */}
+          <div className="sketch-card rounded-2xl p-4 sm:p-5 bg-[#FAF9F6] flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <div className="text-sm font-bold text-[#1E293B] inline-flex items-center gap-2">
+                <Printer className="w-4 h-4 text-[#0D9488]" />
+                <span>Print Paper Worksheets &amp; Packs</span>
+              </div>
+              <p className="text-xs text-slate-600">
+                Print any single challenge or tick several below to build an ink-friendly A4 pack with an optional back-page answer key.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {inspectedChild && (
+                <button
+                  type="button"
+                  onClick={openQuick4UnsolvedPack}
+                  className="tactile-btn min-h-[38px] px-3.5 rounded-xl bg-white border border-slate-300 text-xs font-semibold text-slate-700 hover:border-[#0D9488] hover:text-[#0D9488] inline-flex items-center gap-1.5"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Print 4 Unsolved for {inspectedChild.name}</span>
+                </button>
+              )}
+              {selectedPrintIds.length > 0 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const chosen = STEM_PUZZLES.filter((p) => selectedPrintIds.includes(p.id));
+                      openPrintPack(chosen);
+                    }}
+                    className="tactile-btn min-h-[38px] px-4 rounded-xl bg-[#0D9488] text-white text-xs font-semibold hover:bg-[#0F766E] inline-flex items-center gap-1.5"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>Print Pack ({selectedPrintIds.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedPrintIds([])}
+                    className="min-h-[38px] px-2.5 text-xs font-semibold text-slate-500 hover:text-slate-800"
+                  >
+                    Clear
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
               {(['all', 'y1_2', 'y3_4', 'y5_6'] as const).map((b) => (
@@ -1048,7 +1179,7 @@ export const ParentSpace: React.FC<ParentSpaceProps> = ({
                       : 'bg-white border border-slate-300 text-slate-700'
                   }`}
                 >
-                  {b === 'all' ? 'All Years' : YEAR_BAND_META[b].label}
+                  {b === 'all' ? 'All 83' : YEAR_BAND_META[b].label}
                 </button>
               ))}
               <button
@@ -1060,7 +1191,7 @@ export const ParentSpace: React.FC<ParentSpaceProps> = ({
                     : 'bg-white text-slate-700 border-slate-300'
                 }`}
               >
-                {showFull83 ? 'Showing All 83 DfEE Index' : 'Browse Full 83-Challenge Index'}
+                {showFull83 ? 'Compact 83-Row Table' : 'Switch to Compact 83 Table'}
               </button>
             </div>
             <input
@@ -1074,106 +1205,153 @@ export const ParentSpace: React.FC<ParentSpaceProps> = ({
 
           {!showFull83 ? (
             <div className="space-y-4">
-              {filteredAnswers.map((p) => (
-                <div key={p.id} className="sketch-card rounded-2xl p-5 space-y-3">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <div className="text-xs text-slate-500">
-                        DfEE #{p.dfeeNumber} · {p.recommendedYears} · {STRAND_META[p.strand].label}
+              {filteredAnswers.map((p) => {
+                const isSelected = selectedPrintIds.includes(p.id);
+                return (
+                  <div key={p.id} className="sketch-card rounded-2xl p-5 space-y-3">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="flex items-start gap-3">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleSelectPrint(p.id)}
+                          aria-label={`Select #${p.dfeeNumber} ${p.title} for printable pack`}
+                          className="mt-1 h-4 w-4 rounded border-slate-300 accent-[#0D9488] cursor-pointer"
+                        />
+                        <div>
+                          <div className="text-xs text-slate-500">
+                            DfEE #{p.dfeeNumber} · {p.recommendedYears} · {STRAND_META[p.strand].label}
+                          </div>
+                          <h3 className="text-lg font-bold text-[#1E293B]">{p.title}</h3>
+                        </div>
                       </div>
-                      <h3 className="text-lg font-bold text-[#1E293B]">{p.title}</h3>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => openPrintPack([p])}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:border-[#0D9488] hover:text-[#0D9488]"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          <span>Print</span>
+                        </button>
+                        {inspectedChild && (
+                          <button
+                            type="button"
+                            onClick={() => onLaunchPuzzleForChild(inspectedChild.id, p)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:border-[#0D9488] hover:text-[#0D9488]"
+                          >
+                            Launch for {inspectedChild.name}
+                            <ArrowRight className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    {inspectedChild && (
-                      <button
-                        type="button"
-                        onClick={() => onLaunchPuzzleForChild(inspectedChild.id, p)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:border-[#0D9488] hover:text-[#0D9488]"
-                      >
-                        Launch for {inspectedChild.name}
-                        <ArrowRight className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                  <p className="text-xs text-slate-600">
-                    <strong className="text-slate-800">Teaching Objectives: </strong>
-                    {p.teachingObjectives.join(' ')}
-                  </p>
-                  <div className="bg-[#E0F2FE]/45 border border-[#0284C7]/30 rounded-xl p-3.5 text-xs text-slate-800 flex items-start gap-2">
-                    <MessageCircle className="w-4 h-4 text-[#0284C7] shrink-0 mt-0.5" />
-                    <div>
-                      <strong className="text-[#075985]">Ask Without Giving It Away (Maths Talk): </strong>
-                      {p.parentTalkPrompt}
+                    <p className="text-xs text-slate-600">
+                      <strong className="text-slate-800">Teaching Objectives: </strong>
+                      {p.teachingObjectives.join(' ')}
+                    </p>
+                    <div className="bg-[#E0F2FE]/45 border border-[#0284C7]/30 rounded-xl p-3.5 text-xs text-slate-800 flex items-start gap-2">
+                      <MessageCircle className="w-4 h-4 text-[#0284C7] shrink-0 mt-0.5" />
+                      <div>
+                        <strong className="text-[#075985]">Ask Without Giving It Away (Maths Talk): </strong>
+                        {p.parentTalkPrompt}
+                      </div>
+                    </div>
+                    <div className="bg-[#CCFBF1]/35 border border-[#0D9488]/30 rounded-xl p-3.5 text-xs text-slate-800">
+                      <strong className="text-[#0F766E]">Official Solution: </strong>
+                      {p.officialSolution}
+                    </div>
+                    <div className="bg-[#FEF3C7]/45 border border-[#F59E0B]/30 rounded-xl p-3.5 text-xs text-slate-800 space-y-1">
+                      <div>
+                        <strong className="text-[#92400E]">Dinner-Table “What If…?” Extension: </strong>
+                        {p.whatIfPrompt}
+                      </div>
+                      <div className="text-slate-600">
+                        <strong>Extension Answer: </strong>
+                        {p.whatIfAnswer}
+                      </div>
                     </div>
                   </div>
-                  <div className="bg-[#CCFBF1]/35 border border-[#0D9488]/30 rounded-xl p-3.5 text-xs text-slate-800">
-                    <strong className="text-[#0F766E]">Official Solution: </strong>
-                    {p.officialSolution}
-                  </div>
-                  <div className="bg-[#FEF3C7]/45 border border-[#F59E0B]/30 rounded-xl p-3.5 text-xs text-slate-800 space-y-1">
-                    <div>
-                      <strong className="text-[#92400E]">Dinner-Table “What If…?” Extension: </strong>
-                      {p.whatIfPrompt}
-                    </div>
-                    <div className="text-slate-600">
-                      <strong>Extension Answer: </strong>
-                      {p.whatIfAnswer}
-                    </div>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           ) : (
             <div className="sketch-card rounded-2xl overflow-hidden">
               <div className="p-4 bg-[#F3F2EE] border-b border-slate-200 text-xs text-slate-600">
                 Complete 83-challenge index from DfEE 0083/2000 (
-                <em>Mathematical Challenges for Able Pupils in Key Stages 1 and 2</em>). Click{' '}
-                <strong className="text-slate-800">Open Live</strong> on any of the 20 interactive
-                workbenches or use the rest as offline prompts.
+                <em>Mathematical Challenges for Able Pupils in Key Stages 1 and 2</em>). Every single
+                challenge is a live interactive board — click{' '}
+                <strong className="text-slate-800">Open Live</strong> to play,{' '}
+                <strong className="text-slate-800">Print</strong> for a paper worksheet, or tick
+                rows to build a printable pack.
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="border-b border-slate-200 text-slate-500">
                     <tr>
-                      <th className="py-2.5 px-4 font-semibold">#</th>
-                      <th className="py-2.5 px-4 font-semibold">Challenge</th>
-                      <th className="py-2.5 px-4 font-semibold">Band</th>
-                      <th className="py-2.5 px-4 font-semibold">Offline Prompt &amp; Quick Answer</th>
-                      <th className="py-2.5 px-4 font-semibold">Action</th>
+                      <th className="py-2.5 pl-4 pr-2 font-semibold w-8">Pack</th>
+                      <th className="py-2.5 px-3 font-semibold">#</th>
+                      <th className="py-2.5 px-3 font-semibold">Challenge</th>
+                      <th className="py-2.5 px-3 font-semibold">Band</th>
+                      <th className="py-2.5 px-3 font-semibold">Challenge Summary &amp; Quick Answer</th>
+                      <th className="py-2.5 px-4 font-semibold">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {filteredFull83.map((row) => {
-                      const livePuzzle = row.interactivePuzzleId
-                        ? STEM_PUZZLES.find((p) => p.id === row.interactivePuzzleId)
-                        : undefined;
+                      const livePuzzle = STEM_PUZZLES.find(
+                        (p) => p.id === row.interactivePuzzleId || p.dfeeNumber === row.number,
+                      );
+                      const isSelected = livePuzzle ? selectedPrintIds.includes(livePuzzle.id) : false;
                       return (
                         <tr key={row.number} className="hover:bg-slate-50">
-                          <td className="py-2.5 px-4 font-mono font-bold text-slate-500 tabular-nums">
+                          <td className="py-2.5 pl-4 pr-2">
+                            {livePuzzle && (
+                              <input
+                                type="checkbox"
+                                checked={isSelected}
+                                onChange={() => toggleSelectPrint(livePuzzle.id)}
+                                aria-label={`Select #${row.number} ${row.title} for worksheet pack`}
+                                className="h-4 w-4 rounded border-slate-300 accent-[#0D9488] cursor-pointer"
+                              />
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 font-mono font-bold text-slate-500 tabular-nums">
                             #{row.number}
                           </td>
-                          <td className="py-2.5 px-4 font-semibold text-slate-900 whitespace-nowrap">
+                          <td className="py-2.5 px-3 font-semibold text-slate-900 whitespace-nowrap">
                             {row.title}
                           </td>
-                          <td className="py-2.5 px-4 text-slate-500 whitespace-nowrap">
+                          <td className="py-2.5 px-3 text-slate-500 whitespace-nowrap">
                             {YEAR_BAND_META[row.yearBand].label}
                           </td>
-                          <td className="py-2.5 px-4 text-slate-600">
+                          <td className="py-2.5 px-3 text-slate-600">
                             <div>{row.offlinePrompt}</div>
                             <div className="text-[#0F766E] font-medium mt-0.5">
                               Answer: {row.quickAnswer}
                             </div>
                           </td>
                           <td className="py-2.5 px-4 whitespace-nowrap">
-                            {livePuzzle && inspectedChild ? (
-                              <button
-                                type="button"
-                                onClick={() => onLaunchPuzzleForChild(inspectedChild.id, livePuzzle)}
-                                className="px-2.5 py-1 rounded-md bg-[#0D9488] text-white font-semibold hover:bg-[#0F766E]"
-                              >
-                                Open Live
-                              </button>
-                            ) : (
-                              <span className="text-slate-400">Offline Prompt</span>
+                            {livePuzzle && (
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => openPrintPack([livePuzzle])}
+                                  className="px-2.5 py-1 rounded-md border border-slate-300 bg-white text-slate-700 font-semibold hover:border-[#0D9488] hover:text-[#0D9488] inline-flex items-center gap-1"
+                                >
+                                  <Printer className="w-3 h-3" />
+                                  <span>Print</span>
+                                </button>
+                                {inspectedChild && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onLaunchPuzzleForChild(inspectedChild.id, livePuzzle)}
+                                    className="px-2.5 py-1 rounded-md bg-[#0D9488] text-white font-semibold hover:bg-[#0F766E]"
+                                  >
+                                    Open Live
+                                  </button>
+                                )}
+                              </div>
                             )}
                           </td>
                         </tr>
@@ -1457,6 +1635,14 @@ export const ParentSpace: React.FC<ParentSpaceProps> = ({
           </div>
         </div>
       )}
+
+      <PrintPreviewModal
+        open={Boolean(printPackPuzzles && printPackPuzzles.length > 0)}
+        puzzles={printPackPuzzles ?? []}
+        allowAnswerKey={true}
+        childName={inspectedChild?.name}
+        onClose={() => setPrintPackPuzzles(null)}
+      />
     </div>
   );
 };

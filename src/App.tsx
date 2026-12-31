@@ -7,6 +7,7 @@ import {
   HelpCircle,
   Info,
   Lock,
+  Search,
   Sparkles,
   Star,
   Trophy,
@@ -18,9 +19,10 @@ import { ArcadeGameThumbnail } from './components/arcade/arcadeCatalog';
 import { FixItDeck, StrategyGuide } from './components/FixItAndGuideView';
 import { GettingStartedTour } from './components/GettingStartedTour';
 import { GOOFY_MINI_GAMES, GoofyFishPhysicsArena } from './components/GoofyFishPhysicsArena';
+import { ChildAccountMenu } from './components/ChildAccountMenu';
 import { LandingPage } from './components/LandingPage';
-import { ModernSelect } from './components/ModernSelect';
 import { ParentSpace } from './components/ParentSpace';
+import { PuzzleBoardThumbnail } from './components/boards/SketchProps';
 import { PuzzleStudio } from './components/PuzzleStudio';
 import { StickCharacter, StrandSketchIcon } from './components/StickFigures';
 import {
@@ -72,6 +74,23 @@ import type {
 } from './types';
 
 const WELCOME_SEEN_KEY = 'pebblepond_welcome_seen_v1';
+const ACTIVE_CHILD_KEY = 'pebblepond_active_child_v1';
+
+function readSavedActiveChildId(): string | null {
+  try {
+    return window.localStorage.getItem(ACTIVE_CHILD_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeSavedActiveChildId(childId: string): void {
+  try {
+    window.localStorage.setItem(ACTIVE_CHILD_KEY, childId);
+  } catch {
+    // Ignore storage blocks in private browsing
+  }
+}
 
 function computeNextStreak(child: ChildProfile, todayKey: string): number {
   if (child.lastActiveDate === todayKey) {
@@ -91,15 +110,29 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [cloudLoading, setCloudLoading] = useState(false);
   const [state, setState] = useState<FamilyState>(() => loadLocalState());
-  const [activeChildId, setActiveChildId] = useState<string>(
-    () => loadLocalState().children[0]?.id ?? 'child_starter_1',
-  );
+  const [activeChildId, setActiveChildId] = useState<string>(() => {
+    const local = loadLocalState();
+    const saved = readSavedActiveChildId();
+    if (saved && local.children.some((c) => c.id === saved)) {
+      return saved;
+    }
+    return local.children[0]?.id ?? 'child_starter_1';
+  });
   const [activeTab, setActiveTab] = useState<AppTab>('today');
+  const [parentInitialTab, setParentInitialTab] = useState<'mastery' | 'profiles'>('mastery');
   const [activePuzzle, setActivePuzzle] = useState<StemPuzzle | null>(null);
   const [activeMiniGameId, setActiveMiniGameId] = useState<MiniGameId | null>(null);
 
-  const [bandFilter, setBandFilter] = useState<YearBand | 'all'>('all');
+  const [bandFilter, setBandFilter] = useState<YearBand | 'all'>(() => {
+    const local = loadLocalState();
+    const saved = readSavedActiveChildId();
+    const initialChild =
+      (saved ? local.children.find((c) => c.id === saved) : undefined) ?? local.children[0];
+    return initialChild ? yearLevelToBand(initialChild.yearLevel) : 'all';
+  });
   const [strandFilter, setStrandFilter] = useState<MathStrand | 'all'>('all');
+  const [puzzleSearch, setPuzzleSearch] = useState<string>('');
+  const [unsolvedOnly, setUnsolvedOnly] = useState<boolean>(false);
   const [tourOpen, setTourOpen] = useState<boolean>(false);
   const [tipsOpen, setTipsOpen] = useState<boolean>(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -135,20 +168,28 @@ export default function App() {
     }
   }, [state, user, authReady]);
 
+  // Remember the active child on this device across reloads
+  useEffect(() => {
+    if (activeChildId) {
+      writeSavedActiveChildId(activeChildId);
+    }
+  }, [activeChildId]);
+
   // Firebase Auth listener
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
       setUser(fbUser);
+      const savedId = readSavedActiveChildId();
       if (fbUser) {
         setCloudLoading(true);
         try {
           const cloudState = await loadOrCreateCloudFamily(fbUser.uid, fbUser.displayName);
           setState(cloudState);
-          setActiveChildId((prev) =>
-            cloudState.children.some((c) => c.id === prev)
-              ? prev
-              : cloudState.children[0]?.id ?? '',
-          );
+          setActiveChildId((prev) => {
+            if (cloudState.children.some((c) => c.id === prev)) return prev;
+            if (savedId && cloudState.children.some((c) => c.id === savedId)) return savedId;
+            return cloudState.children[0]?.id ?? '';
+          });
         } catch {
           setNotice('Cloud save is taking a break — saving on this device for now.');
         } finally {
@@ -158,9 +199,11 @@ export default function App() {
       } else {
         const local = loadLocalState();
         setState(local);
-        setActiveChildId((prev) =>
-          local.children.some((c) => c.id === prev) ? prev : local.children[0]?.id ?? '',
-        );
+        setActiveChildId((prev) => {
+          if (local.children.some((c) => c.id === prev)) return prev;
+          if (savedId && local.children.some((c) => c.id === savedId)) return savedId;
+          return local.children[0]?.id ?? '';
+        });
         setAuthReady(true);
       }
     });
@@ -237,16 +280,42 @@ export default function App() {
     return null;
   }, [activePuzzle, activeChild.difficultyLock, activeChild.id, activeChildBand, recommendedPuzzle, state.progress]);
 
+  // Default Puzzles Year tab to the active child's band whenever switching profiles
+  useEffect(() => {
+    setBandFilter(yearLevelToBand(activeChild.yearLevel));
+  }, [activeChild.id, activeChild.yearLevel]);
+
   const effectiveBandFilter: YearBand | 'all' =
     activeChild.difficultyLock === 'year-band-only' ? activeChildBand : bandFilter;
 
+  const bandCounts = useMemo(() => {
+    const counts = { all: STEM_PUZZLES.length, y1_2: 0, y3_4: 0, y5_6: 0 };
+    for (const p of STEM_PUZZLES) {
+      counts[p.yearBand] += 1;
+    }
+    return counts;
+  }, []);
+
   const filteredPuzzles = useMemo(() => {
+    const q = puzzleSearch.trim().toLowerCase().replace(/^#/, '');
     return STEM_PUZZLES.filter((p) => {
       if (effectiveBandFilter !== 'all' && p.yearBand !== effectiveBandFilter) return false;
       if (strandFilter !== 'all' && p.strand !== strandFilter) return false;
+      if (
+        unsolvedOnly &&
+        state.progress[`${activeChild.id}_${p.id}`]?.status === 'completed'
+      ) {
+        return false;
+      }
+      if (q) {
+        const matchesNumber = String(p.dfeeNumber) === q || `#${p.dfeeNumber}`.includes(q) || String(p.dfeeNumber).includes(q);
+        const matchesText =
+          p.title.toLowerCase().includes(q) || p.shortHook.toLowerCase().includes(q);
+        if (!matchesNumber && !matchesText) return false;
+      }
       return true;
     });
-  }, [effectiveBandFilter, strandFilter]);
+  }, [effectiveBandFilter, strandFilter, unsolvedOnly, puzzleSearch, state.progress, activeChild.id]);
 
   const showNotice = (msg: string) => {
     setNotice(msg);
@@ -700,11 +769,34 @@ export default function App() {
     setActivePuzzle(puzzle);
   };
 
+  const handleSwitchActiveChild = (childId: string, silent = false) => {
+    const target = state.children.find((c) => c.id === childId);
+    if (!target) return;
+    setActiveChildId(childId);
+    setTipsOpen(false);
+    setActivePuzzle(null);
+    setActiveMiniGameId(null);
+    if (!silent) {
+      showNotice(`Now playing as ${target.name} · Year ${target.yearLevel}`);
+    }
+  };
+
+  const handleOpenParentProfiles = () => {
+    setTipsOpen(false);
+    setActivePuzzle(null);
+    setActiveMiniGameId(null);
+    setParentInitialTab('profiles');
+    setActiveTab('parent');
+  };
+
   const handleNavClick = (tab: AppTab) => {
     soundFx.tap();
     setTipsOpen(false);
     setActivePuzzle(null);
     setActiveMiniGameId(null);
+    if (tab === 'parent') {
+      setParentInitialTab('mastery');
+    }
     setActiveTab(tab);
   };
 
@@ -778,15 +870,15 @@ export default function App() {
     <div className="min-h-screen bg-[#FAF9F6] text-[#1E293B] flex flex-col">
       {/* Spatially Stable Single-Row Header */}
       <header className="sticky top-0 z-30 bg-[#FAF9F6]/95 backdrop-blur-sm border-b border-slate-200/75">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3 sm:gap-4">
           {/* Zone 1: Calm Wordmark (no subtitle) */}
           <button
             type="button"
             onClick={() => handleNavClick('today')}
-            className="flex items-center gap-2.5 shrink-0 text-left group min-h-[44px]"
+            className="flex items-center gap-2 sm:gap-2.5 shrink-0 text-left group min-h-[44px]"
           >
-            <StickCharacter avatar="goofy_fish" mood="happy" size={36} />
-            <span className="font-bold text-base sm:text-lg tracking-tight text-[#1E293B] group-hover:text-[#0D9488] transition-colors whitespace-nowrap">
+            <StickCharacter avatar="goofy_fish" mood="happy" size={34} />
+            <span className="font-bold text-sm sm:text-lg tracking-tight text-[#1E293B] group-hover:text-[#0D9488] transition-colors whitespace-nowrap">
               PebblePond Maths
             </span>
           </button>
@@ -815,20 +907,31 @@ export default function App() {
             })}
           </nav>
 
-          {/* Zone 3: Quiet Low-Contrast Parent Door */}
-          <button
-            type="button"
-            data-tour="parent-space"
-            onClick={() => handleNavClick('parent')}
-            className={`shrink-0 whitespace-nowrap min-h-[44px] inline-flex items-center gap-1.5 px-3 rounded-xl text-xs font-semibold transition-colors ${
-              !isInFocusMode && activeTab === 'parent'
-                ? 'bg-slate-200/80 text-[#1E293B]'
-                : 'text-slate-500 hover:text-[#1E293B] hover:bg-slate-200/50'
-            }`}
-          >
-            <Lock className="w-3.5 h-3.5" />
-            <span>Parents</span>
-          </button>
+          {/* Zone 3: Persistent Active Child Switcher + Quiet Parent Door */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <ChildAccountMenu
+              childrenList={state.children}
+              activeChild={activeChild}
+              onSelectChild={(id) => handleSwitchActiveChild(id)}
+              onManageProfiles={handleOpenParentProfiles}
+              variant="header"
+              align="right"
+            />
+            <button
+              type="button"
+              data-tour="parent-space"
+              aria-label="Parent Space"
+              onClick={() => handleNavClick('parent')}
+              className={`shrink-0 whitespace-nowrap min-h-[44px] inline-flex items-center gap-1.5 px-2.5 sm:px-3 rounded-xl text-xs font-semibold transition-colors ${
+                !isInFocusMode && activeTab === 'parent'
+                  ? 'bg-slate-200/80 text-[#1E293B]'
+                  : 'text-slate-500 hover:text-[#1E293B] hover:bg-slate-200/50'
+              }`}
+            >
+              <Lock className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Parents</span>
+            </button>
+          </div>
         </div>
 
         {/* Mobile 3-Link Strip */}
@@ -888,6 +991,7 @@ export default function App() {
           <PuzzleStudio
             key={`${activeChild.id}_${activePuzzle.id}`}
             puzzle={activePuzzle}
+            childName={activeChild.name}
             existingProgress={state.progress[`${activeChild.id}_${activePuzzle.id}`]}
             onBack={() => setActivePuzzle(null)}
             onNextPuzzle={
@@ -920,29 +1024,33 @@ export default function App() {
           />
         ) : activeTab === 'today' ? (
           <div className="max-w-3xl mx-auto space-y-6">
-            {/* Quiet 1-Line Greeting, Stars & Tokens */}
+            {/* Quiet 1-Line Greeting, Active Learner Switcher, Stars & Tokens */}
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="relative flex items-center gap-2.5">
-                <h1 className="text-xl sm:text-2xl font-bold text-[#1E293B]">
-                  Hi, {activeChild.name}
-                </h1>
-                {state.children.length > 1 && (
-                  <ModernSelect
-                    value={activeChild.id}
-                    onChange={(id) => setActiveChildId(id)}
-                    ariaLabel="Switch child profile"
-                    size="sm"
-                    fullWidth={false}
-                    triggerLabelOverride="Switch"
-                    menuClassName="min-w-[196px]"
-                    options={state.children.map((child) => ({
-                      value: child.id,
-                      label: child.name,
-                      meta: `Y${child.yearLevel}`,
-                      icon: <StickCharacter avatar={child.avatarId} size={24} />,
-                    }))}
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex items-center gap-2.5">
+                  <StickCharacter
+                    avatar={activeChild.avatarId}
+                    mood="happy"
+                    size={42}
+                    className="shrink-0"
                   />
-                )}
+                  <div>
+                    <h1 className="text-xl sm:text-2xl font-bold text-[#1E293B] leading-tight">
+                      Hi, {activeChild.name}
+                    </h1>
+                    <p className="text-xs text-slate-500 font-mono tabular-nums">
+                      Year {activeChild.yearLevel}
+                    </p>
+                  </div>
+                </div>
+                <ChildAccountMenu
+                  childrenList={state.children}
+                  activeChild={activeChild}
+                  onSelectChild={(id) => handleSwitchActiveChild(id)}
+                  onManageProfiles={handleOpenParentProfiles}
+                  variant="home"
+                  align="left"
+                />
               </div>
 
               <div className="flex items-center gap-3 text-sm font-mono tabular-nums font-semibold text-slate-600">
@@ -1110,140 +1218,210 @@ export default function App() {
               </button>
             </div>
 
-            {/* Clean Year & Topic Filters */}
-            <div className="flex flex-wrap items-center justify-between gap-3 py-1">
-              <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                {activeChild.difficultyLock === 'year-band-only' ? (
-                  <span className="font-semibold text-[#0D9488] py-2">
-                    {YEAR_BAND_META[activeChildBand].label}
-                  </span>
-                ) : (
-                  (
+            {/* Clean Year, Topic, Search & Unsolved Filters */}
+            <div className="space-y-3 py-1">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                  {activeChild.difficultyLock === 'year-band-only' ? (
+                    <span className="font-semibold text-[#0D9488] py-2">
+                      {YEAR_BAND_META[activeChildBand].label} ({bandCounts[activeChildBand]})
+                    </span>
+                  ) : (
+                    (
+                      [
+                        ['all', `All ${bandCounts.all}`],
+                        ['y1_2', `Years 1–2 (${bandCounts.y1_2})`],
+                        ['y3_4', `Years 3–4 (${bandCounts.y3_4})`],
+                        ['y5_6', `Years 5–6 (${bandCounts.y5_6})`],
+                      ] as [YearBand | 'all', string][]
+                    ).map(([band, label]) => (
+                      <button
+                        key={band}
+                        type="button"
+                        onClick={() => {
+                          soundFx.tap();
+                          setBandFilter(band);
+                        }}
+                        className={`tactile-btn min-h-[40px] px-3.5 rounded-xl font-semibold transition-colors ${
+                          effectiveBandFilter === band
+                            ? 'bg-[#1E293B] text-white'
+                            : 'bg-white border border-slate-200 text-slate-700 hover:border-slate-300'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                  {(
                     [
-                      ['all', 'All Years'],
-                      ['y1_2', 'Years 1–2'],
-                      ['y3_4', 'Years 3–4'],
-                      ['y5_6', 'Years 5–6'],
-                    ] as [YearBand | 'all', string][]
-                  ).map(([band, label]) => (
+                      ['all', 'All Topics'],
+                      ['number', STRAND_META.number.kidLabel],
+                      ['logic', STRAND_META.logic.kidLabel],
+                      ['money', STRAND_META.money.kidLabel],
+                      ['shape', STRAND_META.shape.kidLabel],
+                    ] as [MathStrand | 'all', string][]
+                  ).map(([strand, label]) => (
                     <button
-                      key={band}
+                      key={strand}
                       type="button"
                       onClick={() => {
                         soundFx.tap();
-                        setBandFilter(band);
+                        setStrandFilter(strand);
                       }}
                       className={`tactile-btn min-h-[40px] px-3.5 rounded-xl font-semibold transition-colors ${
-                        effectiveBandFilter === band
-                          ? 'bg-[#1E293B] text-white'
+                        strandFilter === strand
+                          ? 'bg-[#0D9488] text-white'
                           : 'bg-white border border-slate-200 text-slate-700 hover:border-slate-300'
                       }`}
                     >
                       {label}
                     </button>
-                  ))
-                )}
+                  ))}
+                </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                {(
-                  [
-                    ['all', 'All Topics'],
-                    ['number', STRAND_META.number.kidLabel],
-                    ['logic', STRAND_META.logic.kidLabel],
-                    ['money', STRAND_META.money.kidLabel],
-                    ['shape', STRAND_META.shape.kidLabel],
-                  ] as [MathStrand | 'all', string][]
-                ).map(([strand, label]) => (
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="relative flex-1 min-w-[220px] max-w-sm">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={puzzleSearch}
+                    onChange={(e) => setPuzzleSearch(e.target.value)}
+                    placeholder="Search #number or puzzle name..."
+                    aria-label="Search puzzles by number or name"
+                    className="w-full min-h-[42px] pl-10 pr-9 rounded-xl border border-slate-200 bg-white text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#0D9488]"
+                  />
+                  {puzzleSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setPuzzleSearch('')}
+                      aria-label="Clear puzzle search"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-700"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-3">
                   <button
-                    key={strand}
                     type="button"
                     onClick={() => {
                       soundFx.tap();
-                      setStrandFilter(strand);
+                      setUnsolvedOnly((v) => !v);
                     }}
-                    className={`tactile-btn min-h-[40px] px-3.5 rounded-xl font-semibold transition-colors ${
-                      strandFilter === strand
-                        ? 'bg-[#0D9488] text-white'
-                        : 'bg-white border border-slate-200 text-slate-700 hover:border-slate-300'
+                    className={`tactile-btn min-h-[40px] px-3.5 rounded-xl text-xs font-semibold border transition-colors ${
+                      unsolvedOnly
+                        ? 'bg-[#CCFBF1]/70 border-[#0D9488] text-[#0F766E]'
+                        : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
                     }`}
                   >
-                    {label}
+                    {unsolvedOnly ? 'Showing Unsolved Only' : 'Unsolved Only'}
                   </button>
-                ))}
+                  <span className="text-xs font-mono tabular-nums text-slate-500">
+                    {filteredPuzzles.length} shown
+                  </span>
+                </div>
               </div>
             </div>
 
             {/* Breathable Puzzle Cards Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-              {filteredPuzzles.map((puzzle) => {
-                const prog = state.progress[`${activeChild.id}_${puzzle.id}`];
-                const isDone = prog?.status === 'completed';
-                const stars = prog?.stars ?? 0;
-                const foundCount = prog?.solvedWays.length ?? 0;
+            {filteredPuzzles.length === 0 ? (
+              <div className="sketch-card rounded-2xl p-8 text-center space-y-3">
+                <div className="flex justify-center">
+                  <StickCharacter avatar="detective_doodle" mood="thinking" size={64} />
+                </div>
+                <p className="text-sm font-semibold text-slate-700">
+                  No puzzles match those filters right now.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundFx.tap();
+                    setPuzzleSearch('');
+                    setStrandFilter('all');
+                    setUnsolvedOnly(false);
+                    if (activeChild.difficultyLock !== 'year-band-only') {
+                      setBandFilter('all');
+                    }
+                  }}
+                  className="tactile-btn min-h-[40px] px-4 rounded-xl bg-[#0D9488] text-white text-xs font-semibold hover:bg-[#0F766E]"
+                >
+                  Show all puzzles
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                {filteredPuzzles.map((puzzle) => {
+                  const prog = state.progress[`${activeChild.id}_${puzzle.id}`];
+                  const isDone = prog?.status === 'completed';
+                  const stars = prog?.stars ?? 0;
+                  const foundCount = prog?.solvedWays.length ?? 0;
 
-                return (
-                  <button
-                    key={puzzle.id}
-                    type="button"
-                    onClick={() => handleOpenPuzzle(puzzle)}
-                    className="tactile-btn sketch-card rounded-2xl p-5 text-left flex flex-col justify-between gap-4 hover:border-[#0D9488] group"
-                  >
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between text-xs text-slate-500">
-                        <span>
-                          {puzzle.recommendedYears} · {STRAND_META[puzzle.strand].kidLabel}
-                        </span>
-                        {isDone && (
-                          <span className="inline-flex items-center gap-1 font-semibold text-[#0D9488]">
-                            <Check className="w-4 h-4" />
+                  return (
+                    <button
+                      key={puzzle.id}
+                      type="button"
+                      onClick={() => handleOpenPuzzle(puzzle)}
+                      className="tactile-btn sketch-card rounded-2xl p-5 text-left flex flex-col justify-between gap-4 hover:border-[#0D9488] group"
+                    >
+                      <div className="space-y-3">
+                        <div className="flex items-center justify-between text-xs text-slate-500">
+                          <span>
+                            <span className="font-mono font-semibold text-slate-700">
+                              #{puzzle.dfeeNumber}
+                            </span>{' '}
+                            · {puzzle.recommendedYears} · {STRAND_META[puzzle.strand].kidLabel}
                           </span>
-                        )}
-                      </div>
+                          {isDone && (
+                            <span className="inline-flex items-center gap-1 font-semibold text-[#0D9488]">
+                              <Check className="w-4 h-4" />
+                            </span>
+                          )}
+                        </div>
 
-                      <div className="flex items-start gap-3.5">
-                        <StickCharacter
-                          avatar={puzzle.hostAvatar}
-                          mood={isDone ? 'celebrate' : 'idle'}
-                          size={48}
-                          className="shrink-0"
-                        />
-                        <div className="space-y-1">
-                          <h2 className="text-base font-bold text-[#1E293B] group-hover:text-[#0D9488] transition-colors">
-                            {puzzle.title}
-                          </h2>
-                          <p className="text-sm text-slate-600 leading-relaxed">
-                            {puzzle.shortHook}
-                          </p>
+                        <div className="flex items-start gap-3.5">
+                          <PuzzleBoardThumbnail puzzle={puzzle} size={48} />
+                          <div className="space-y-1">
+                            <h2 className="text-base font-bold text-[#1E293B] group-hover:text-[#0D9488] transition-colors">
+                              {puzzle.title}
+                            </h2>
+                            <p className="text-sm text-slate-600 leading-relaxed">
+                              {puzzle.shortHook}
+                            </p>
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-                      <span className="font-mono tabular-nums text-slate-500">
-                        {isDone
-                          ? 'Solved'
-                          : foundCount > 0
-                            ? `${foundCount} of ${puzzle.targetWaysCount} found`
-                            : 'Open →'}
-                      </span>
-                      <span className="inline-flex items-center gap-0.5">
-                        {[1, 2, 3].map((n) => (
-                          <Star
-                            key={n}
-                            className={`w-4 h-4 ${
-                              n <= stars
-                                ? 'fill-[#F59E0B] text-[#F59E0B]'
-                                : 'text-slate-200'
-                            }`}
-                          />
-                        ))}
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+                      <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+                        <span className="font-mono tabular-nums text-slate-500">
+                          {isDone
+                            ? 'Solved'
+                            : foundCount > 0
+                              ? `${foundCount} of ${puzzle.targetWaysCount} found`
+                              : 'Open →'}
+                        </span>
+                        <span className="inline-flex items-center gap-0.5">
+                          {[1, 2, 3].map((n) => (
+                            <Star
+                              key={n}
+                              className={`w-4 h-4 ${
+                                n <= stars
+                                  ? 'fill-[#F59E0B] text-[#F59E0B]'
+                                  : 'text-slate-200'
+                              }`}
+                            />
+                          ))}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         ) : activeTab === 'minigames' ? (
           <div className="space-y-6">
@@ -1431,11 +1609,12 @@ export default function App() {
             family={state.family}
             childrenList={state.children}
             activeChildId={activeChild.id}
+            initialTab={parentInitialTab}
             progressMap={state.progress}
             fixits={state.fixits}
             sessions={state.sessions}
             isCloudSynced={Boolean(user)}
-            onSelectChild={(id) => setActiveChildId(id)}
+            onSelectChild={(id) => handleSwitchActiveChild(id, true)}
             onCreateChild={handleCreateChild}
             onUpdateChildControls={handleUpdateChildControls}
             onGiftTokens={handleGiftTokens}

@@ -310,15 +310,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </div>
 
               <div className="pt-4 border-t border-slate-200/80 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs sm:text-sm text-slate-500 font-mono tabular-nums">
-                <span>20 interactive boards</span>
+                <span>83 interactive boards</span>
+                <span aria-hidden="true" className="text-slate-300">
+                  ·
+                </span>
+                <span>Printable paper worksheets</span>
                 <span aria-hidden="true" className="text-slate-300">
                   ·
                 </span>
                 <span>6 playable arcade games</span>
-                <span aria-hidden="true" className="text-slate-300">
-                  ·
-                </span>
-                <span>83-challenge parent guide</span>
               </div>
             </div>
 
@@ -522,14 +522,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-              {/* Wide Marquee Feature Card (7 cols): 20 Interactive Puzzle Boards */}
+              {/* Wide Marquee Feature Card (7 cols): 83 Interactive Puzzle Boards */}
               <div className="lg:col-span-7 sketch-card rounded-3xl overflow-hidden flex flex-col justify-between">
                 <div className="aspect-[16/10] w-full bg-[#FAF9F6] border-b border-slate-200/80 overflow-hidden">
                   {deskImgFailed ? (
                     <div className="w-full h-full flex flex-col items-center justify-center gap-3 p-6 bg-[#FAF9F6] text-slate-600">
                       <StickCharacter avatar="goofy_fish" mood="happy" size={84} />
                       <span className="text-sm font-semibold">
-                        20 Hands-On UK Maths Puzzle Boards
+                        83 Hands-On UK Maths Puzzle Boards
                       </span>
                     </div>
                   ) : (
@@ -546,15 +546,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <div className="p-6 sm:p-8 space-y-5 flex-1 flex flex-col justify-between">
                   <div className="space-y-2">
                     <div className="text-xs font-mono font-semibold text-slate-500">
-                      20 tactile boards · UK Years 1–6
+                      All 83 tactile boards · Printable on paper · UK Years 1–6
                     </div>
                     <h3 className="text-xl sm:text-2xl font-bold text-[#1E293B]">
                       Real manipulatives you move with your fingers
                     </h3>
                     <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
                       Swap British coins on a rail, flip mirror tiles, tune cat scales, or unlock
-                      Dan the Detective’s safe. Every puzzle includes an optional drawing pad right
-                      on the board.
+                      Dan the Detective’s safe. Every puzzle includes an optional drawing pad and a
+                      clean printable paper worksheet.
                     </p>
                   </div>
 

@@ -60,7 +60,7 @@ export const GettingStartedTour: React.FC<GettingStartedTourProps> = ({
           popover: {
             title: 'Puzzles & Games',
             description:
-              'Explore all 20 hands-on boards or play a calm stick-figure maths game. Any missed game questions wait quietly in Practice for double stars.',
+              'Explore all 83 hands-on boards (or print any puzzle on paper) and play calm stick-figure maths games. Any missed game questions wait quietly in Practice for double stars.',
             side: 'top',
             align: 'center',
           },

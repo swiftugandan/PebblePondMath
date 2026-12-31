@@ -96,7 +96,12 @@ export type ManipulativeType =
   | 'crew_builder'
   | 'spatial_sum'
   | 'partition_scale'
-  | 'remainder_detective';
+  | 'remainder_detective'
+  | 'grid_lab'
+  | 'tile_graph'
+  | 'logic_sim'
+  | 'balance_bars'
+  | 'math_workbench';
 
 export interface WhatIfCheck {
   type: 'choice' | 'number';

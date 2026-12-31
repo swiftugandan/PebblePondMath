@@ -1,4 +1,7 @@
 import type { CatalogIndexEntry, MathStrand, StemPuzzle, YearBand } from '../types';
+import { PUZZLES_Y12_NEW } from './puzzlesY12';
+import { PUZZLES_Y34_NEW } from './puzzlesY34';
+import { PUZZLES_Y56_NEW } from './puzzlesY56';
 
 export const STRAND_META: Record<
   MathStrand,
@@ -87,7 +90,7 @@ export const PROBLEM_STRATEGIES: {
 ];
 
 /** 20 Verbatim-Verified UK STEM Challenges (DfEE 0083/2000) */
-export const STEM_PUZZLES: StemPuzzle[] = [
+const FLAGSHIP_STEM_PUZZLES: StemPuzzle[] = [
   // ================= YEARS 1–2 =================
   {
     id: 'p1_four_pin_bowling',
@@ -1007,8 +1010,20 @@ export const STEM_PUZZLES: StemPuzzle[] = [
   },
 ];
 
-/** Complete 83-Challenge DfEE 0083/2000 Parent Reference Catalog */
-export const FULL_DFEE_CATALOG: CatalogIndexEntry[] = [
+/** Complete 83-Puzzle Interactive Curriculum (DfEE 0083/2000 #1–#83, sorted numerically) */
+export const STEM_PUZZLES: StemPuzzle[] = [
+  ...FLAGSHIP_STEM_PUZZLES,
+  ...PUZZLES_Y12_NEW,
+  ...PUZZLES_Y34_NEW,
+  ...PUZZLES_Y56_NEW,
+].sort((a, b) => a.dfeeNumber - b.dfeeNumber);
+
+const PUZZLE_BY_NUMBER = new Map<number, StemPuzzle>(
+  STEM_PUZZLES.map((p) => [p.dfeeNumber, p]),
+);
+
+/** Complete 83-Challenge DfEE 0083/2000 Parent Reference Catalog (100% Interactive + Printable) */
+const RAW_DFEE_CATALOG: CatalogIndexEntry[] = [
   // Years 1–2 (#1–#25)
   { number: 1, title: 'Four-pin bowling', yearBand: 'y1_2', strand: 'number', interactivePuzzleId: 'p1_four_pin_bowling', offlinePrompt: 'Find 2 ways to score 5, 6, and 7 using pins 1, 2, 3, 4.', quickAnswer: '5: (1+4, 2+3); 6: (2+4, 1+2+3); 7: (3+4, 1+2+4)' },
   { number: 2, title: 'Gob-stopper', yearBand: 'y1_2', strand: 'money', interactivePuzzleId: 'p2_gob_stopper', offlinePrompt: 'Pay 6p exactly using 1p, 2p, 5p coins (5 ways). What if 7p?', quickAnswer: '5 ways for 6p; 6 ways for 7p.' },
@@ -1098,3 +1113,13 @@ export const FULL_DFEE_CATALOG: CatalogIndexEntry[] = [
   { number: 82, title: 'People in the crowd', yearBand: 'y5_6', strand: 'number', offlinePrompt: 'Estimate a large crowd using grid sampling.', quickAnswer: 'Count one sample square and multiply by total squares.' },
   { number: 83, title: 'Make 200', yearBand: 'y5_6', strand: 'number', offlinePrompt: 'Place digits in an addition grid to hit 200 exactly.', quickAnswer: 'Balance tens and units columns cleanly.' },
 ];
+
+export const FULL_DFEE_CATALOG: CatalogIndexEntry[] = RAW_DFEE_CATALOG.map((entry) => {
+  const live = PUZZLE_BY_NUMBER.get(entry.number);
+  return {
+    ...entry,
+    interactivePuzzleId: live?.id ?? entry.interactivePuzzleId,
+    offlinePrompt: live?.shortHook ?? entry.offlinePrompt,
+    quickAnswer: live?.officialSolution ?? entry.quickAnswer,
+  };
+});
