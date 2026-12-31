@@ -3,6 +3,7 @@ import {
   ArrowRight,
   BookOpen,
   CheckCircle2,
+  Coins,
   Eye,
   EyeOff,
   KeyRound,
@@ -35,6 +36,7 @@ import type {
   StrategyId,
   YearBand,
 } from '../types';
+import { ModernSelect } from './ModernSelect';
 import { AVATAR_OPTIONS, StickCharacter, StrandSketchIcon } from './StickFigures';
 
 interface ParentSpaceProps {
@@ -48,6 +50,7 @@ interface ParentSpaceProps {
   onSelectChild: (childId: string) => void;
   onCreateChild: (child: Omit<ChildProfile, 'id' | 'ownerId' | 'gameTokens' | 'totalStars' | 'currentStreak' | 'lastActiveDate'>) => void;
   onUpdateChildControls: (child: ChildProfile) => void;
+  onGiftTokens: (childId: string, amount: number) => void;
   onDeleteChild: (childId: string) => void;
   onUpdatePin: (newPin: string) => void;
   onToggleSound: (enabled: boolean) => void;
@@ -70,6 +73,7 @@ export const ParentSpace: React.FC<ParentSpaceProps> = ({
   onSelectChild,
   onCreateChild,
   onUpdateChildControls,
+  onGiftTokens,
   onDeleteChild,
   onUpdatePin,
   onToggleSound,
@@ -627,17 +631,21 @@ export const ParentSpace: React.FC<ParentSpaceProps> = ({
         {childrenList.length > 0 && (
           <div className="flex items-center gap-2 text-xs">
             <span className="text-slate-500 font-medium">Child:</span>
-            <select
+            <ModernSelect
               value={inspectedChild?.id ?? ''}
-              onChange={(e) => setInspectChildId(e.target.value)}
-              className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold text-slate-800"
-            >
-              {childrenList.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} (Year {c.yearLevel})
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setInspectChildId(val)}
+              ariaLabel="Select child profile to inspect"
+              size="sm"
+              align="right"
+              fullWidth={false}
+              className="min-w-[170px]"
+              options={childrenList.map((c) => ({
+                value: c.id,
+                label: c.name,
+                meta: `Year ${c.yearLevel}`,
+                icon: <StickCharacter avatar={c.avatarId} size={22} />,
+              }))}
+            />
           </div>
         )}
       </div>
@@ -959,20 +967,19 @@ export const ParentSpace: React.FC<ParentSpaceProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                   UK Year Group (Ages 6–10+)
                 </label>
-                <select
+                <ModernSelect
                   value={newYear}
-                  onChange={(e) => setNewYear(Number(e.target.value))}
-                  className="w-full px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm"
-                >
-                  {[1, 2, 3, 4, 5, 6].map((y) => (
-                    <option key={y} value={y}>
-                      Year {y} (Age {y + 4}–{y + 5})
-                    </option>
-                  ))}
-                </select>
+                  onChange={(y) => setNewYear(y)}
+                  ariaLabel="UK Year Group"
+                  options={[1, 2, 3, 4, 5, 6].map((y) => ({
+                    value: y,
+                    label: `Year ${y}`,
+                    meta: `Age ${y + 4}–${y + 5}`,
+                  }))}
+                />
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-2">
@@ -1188,74 +1195,71 @@ export const ParentSpace: React.FC<ParentSpaceProps> = ({
               Daily Goals &amp; Learning Controls — {inspectedChild.name}
             </h2>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                   Daily Puzzle Target
                 </label>
-                <select
+                <ModernSelect
                   value={inspectedChild.dailyPuzzleTarget}
-                  onChange={(e) => {
+                  onChange={(val) => {
                     onUpdateChildControls({
                       ...inspectedChild,
-                      dailyPuzzleTarget: Number(e.target.value),
+                      dailyPuzzleTarget: val,
                     });
                     flashSaved('Updated daily puzzle target.');
                   }}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm font-mono"
-                >
-                  {[1, 2, 3, 4, 5].map((n) => (
-                    <option key={n} value={n}>
-                      {n} puzzle{n > 1 ? 's' : ''} / day
-                    </option>
-                  ))}
-                </select>
+                  ariaLabel="Daily Puzzle Target"
+                  monospace
+                  options={[1, 2, 3, 4, 5].map((n) => ({
+                    value: n,
+                    label: `${n} puzzle${n > 1 ? 's' : ''} / day`,
+                  }))}
+                />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Daily Sprint Target
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Daily Game Target
                 </label>
-                <select
+                <ModernSelect
                   value={inspectedChild.dailySprintTarget}
-                  onChange={(e) => {
+                  onChange={(val) => {
                     onUpdateChildControls({
                       ...inspectedChild,
-                      dailySprintTarget: Number(e.target.value),
+                      dailySprintTarget: val,
                     });
-                    flashSaved('Updated daily sprint target.');
+                    flashSaved('Updated daily game target.');
                   }}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm font-mono"
-                >
-                  {[1, 2, 3, 4, 5].map((n) => (
-                    <option key={n} value={n}>
-                      {n} sprint{n > 1 ? 's' : ''} / day
-                    </option>
-                  ))}
-                </select>
+                  ariaLabel="Daily Game Target"
+                  monospace
+                  options={[1, 2, 3, 4, 5].map((n) => ({
+                    value: n,
+                    label: `${n} game${n > 1 ? 's' : ''} / day`,
+                  }))}
+                />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                 Year Level Preset
               </label>
-              <select
+              <ModernSelect
                 value={inspectedChild.yearLevel}
-                onChange={(e) => {
+                onChange={(val) => {
                   onUpdateChildControls({
                     ...inspectedChild,
-                    yearLevel: Number(e.target.value),
+                    yearLevel: val,
                   });
                   flashSaved('Updated Year level.');
                 }}
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm"
-              >
-                {[1, 2, 3, 4, 5, 6].map((y) => (
-                  <option key={y} value={y}>
-                    Year {y} (Age {y + 4}–{y + 5})
-                  </option>
-                ))}
-              </select>
+                ariaLabel="Year Level Preset"
+                options={[1, 2, 3, 4, 5, 6].map((y) => ({
+                  value: y,
+                  label: `Year ${y}`,
+                  meta: `Age ${y + 4}–${y + 5}`,
+                }))}
+              />
             </div>
 
             <div>
@@ -1313,32 +1317,69 @@ export const ParentSpace: React.FC<ParentSpaceProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center justify-between pt-3 border-t border-slate-200">
-              <div>
-                <div className="text-sm font-semibold text-[#1E293B]">Stick-Figure Games</div>
-                <div className="text-xs text-slate-500">
-                  Allow playing the 3 stick-figure maths games in the Games tab.
+            <div className="space-y-4 pt-3 border-t border-slate-200">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-sm font-semibold text-[#1E293B]">Stick-Figure Arcade</div>
+                  <div className="text-xs text-slate-500">
+                    Allow spending earned Game Tokens on the 6 Goofy Fish arcade games.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUpdateChildControls({
+                      ...inspectedChild,
+                      arcadeEnabled: !inspectedChild.arcadeEnabled,
+                    });
+                    flashSaved(
+                      inspectedChild.arcadeEnabled
+                        ? 'Arcade paused for this child.'
+                        : 'Arcade enabled for this child.',
+                    );
+                  }}
+                  className={`min-h-[40px] px-4 py-1.5 rounded-xl text-xs font-semibold shrink-0 ${
+                    inspectedChild.arcadeEnabled
+                      ? 'bg-[#0D9488] text-white'
+                      : 'bg-slate-200 text-slate-700'
+                  }`}
+                >
+                  {inspectedChild.arcadeEnabled ? 'Enabled' : 'Paused'}
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#FAF9F6] border border-slate-200 p-3.5">
+                <div>
+                  <div className="text-xs font-semibold text-[#1E293B] inline-flex items-center gap-1.5">
+                    <Coins className="w-3.5 h-3.5 text-[#D97706]" />
+                    <span>
+                      Game Tokens:{' '}
+                      <strong className="font-mono tabular-nums text-[#B45309]">
+                        {inspectedChild.gameTokens}
+                      </strong>
+                    </span>
+                  </div>
+                  <div className="text-xs text-slate-500 mt-0.5">
+                    Earned automatically from puzzles &amp; practice, or gift extras for offline maths.
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  {[1, 3].map((amt) => (
+                    <button
+                      key={amt}
+                      type="button"
+                      onClick={() => {
+                        soundFx.token();
+                        onGiftTokens(inspectedChild.id, amt);
+                        flashSaved(`Gifted +${amt} Game Token${amt > 1 ? 's' : ''} to ${inspectedChild.name}.`);
+                      }}
+                      className="tactile-btn min-h-[38px] px-3 rounded-lg border border-slate-300 bg-white text-xs font-mono font-semibold text-[#1E293B] hover:border-[#0D9488] hover:text-[#0D9488]"
+                    >
+                      +{amt} Token{amt > 1 ? 's' : ''}
+                    </button>
+                  ))}
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  onUpdateChildControls({
-                    ...inspectedChild,
-                    arcadeEnabled: !inspectedChild.arcadeEnabled,
-                  });
-                  flashSaved(
-                    inspectedChild.arcadeEnabled ? 'Games paused for this child.' : 'Games enabled for this child.',
-                  );
-                }}
-                className={`min-h-[40px] px-4 py-1.5 rounded-xl text-xs font-semibold ${
-                  inspectedChild.arcadeEnabled
-                    ? 'bg-[#0D9488] text-white'
-                    : 'bg-slate-200 text-slate-700'
-                }`}
-              >
-                {inspectedChild.arcadeEnabled ? 'Enabled' : 'Paused'}
-              </button>
             </div>
           </div>
 

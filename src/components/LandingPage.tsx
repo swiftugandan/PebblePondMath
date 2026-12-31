@@ -314,7 +314,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <span aria-hidden="true" className="text-slate-300">
                   ·
                 </span>
-                <span>3 pond mini-games</span>
+                <span>6 playable arcade games</span>
                 <span aria-hidden="true" className="text-slate-300">
                   ·
                 </span>
@@ -596,17 +596,20 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <div className="sketch-card rounded-3xl p-6 sm:p-7 flex-1 flex flex-col justify-between gap-5">
                   <div className="space-y-2.5">
                     <div className="text-xs font-mono font-semibold text-slate-500">
-                      3 quick mental-maths arenas
+                      6 one-input Goofy Fish arcade games
                     </div>
                     <h3 className="text-xl font-bold text-[#1E293B]">
-                      Playful stick-figure mini-games
+                      Real arcade games earned by maths
                     </h3>
                     <p className="text-sm sm:text-[15px] text-slate-600 leading-relaxed">
-                      Practise number bonds, change from £1, and remainders across{' '}
+                      Solve puzzles and practice rounds to earn Game Tokens for{' '}
                       <strong className="text-slate-800">Stepping Stones</strong>,{' '}
-                      <strong className="text-slate-800">Hop Across</strong>, and{' '}
-                      <strong className="text-slate-800">Keep Rolling</strong>—timed or completely
-                      untimed.
+                      <strong className="text-slate-800">Hop Across</strong>,{' '}
+                      <strong className="text-slate-800">Keep Rolling</strong>,{' '}
+                      <strong className="text-slate-800">Keep It Up</strong>,{' '}
+                      <strong className="text-slate-800">Paper Glider</strong>, and{' '}
+                      <strong className="text-slate-800">Chop Stack</strong>—each with a free
+                      Maths Revive.
                     </p>
                   </div>
 

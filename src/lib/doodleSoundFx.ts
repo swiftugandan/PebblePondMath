@@ -94,6 +94,42 @@ class DoodleSoundEngine {
       this.playTone(n, 0.26, 'triangle', 0.075, idx * 0.085);
     });
   }
+
+  /** Crisp coin-drop clink when earning or spending a Game Token */
+  token() {
+    this.playTone(880, 0.09, 'sine', 0.07, 0);
+    this.playTone(1318.5, 0.16, 'triangle', 0.075, 0.065);
+  }
+
+  /** Bouncy balloon bop / springy jump launch */
+  boing(pitchBoost = 0) {
+    const base = 240 + Math.min(260, pitchBoost * 24);
+    this.playTone(base, 0.14, 'sine', 0.08, 0, base * 2.05);
+  }
+
+  /** Snappy wooden chop slice for Chop Stack */
+  chop() {
+    this.playTone(320, 0.07, 'square', 0.045, 0, 120);
+    this.playTone(180, 0.08, 'triangle', 0.06, 0.02, 90);
+  }
+
+  /** Sparkling combo chord on bullseyes, perfect stacks, or gold rings */
+  perfect(streak = 1) {
+    const mult = Math.pow(1.06, Math.min(8, Math.max(0, streak - 1)));
+    this.playTone(587.33 * mult, 0.14, 'triangle', 0.075, 0);
+    this.playTone(880 * mult, 0.22, 'sine', 0.07, 0.055);
+  }
+
+  /** Playful bubble/roll-up pop for Keep Rolling */
+  pop(pitchBoost = 0) {
+    const f = 360 + Math.min(340, pitchBoost * 28);
+    this.playTone(f, 0.085, 'sine', 0.065, 0, f * 1.45);
+  }
+
+  /** Soft paper whoosh for Paper Glider climb or dash */
+  whoosh() {
+    this.playTone(300, 0.11, 'sine', 0.045, 0, 460);
+  }
 }
 
 export const soundFx = new DoodleSoundEngine();

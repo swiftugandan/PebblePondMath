@@ -10,7 +10,13 @@ export type AvatarId =
 export type SprintTimerMode = 'untimed' | '90s' | '60s' | '45s';
 export type DifficultyLock = 'unlocked' | 'year-band-only';
 export type StickMood = 'idle' | 'thinking' | 'happy' | 'hop' | 'oops' | 'celebrate';
-export type MiniGameId = 'stepping_stones' | 'hop_across' | 'keep_rolling';
+export type MiniGameId =
+  | 'stepping_stones'
+  | 'hop_across'
+  | 'keep_rolling'
+  | 'keep_it_up'
+  | 'paper_glider'
+  | 'chop_stack';
 export type AppTab = 'today' | 'puzzles' | 'minigames' | 'fixit' | 'guide' | 'parent';
 
 export interface FamilySettings {

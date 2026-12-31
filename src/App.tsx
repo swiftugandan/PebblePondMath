@@ -3,20 +3,23 @@ import {
   ArrowRight,
   BookOpen,
   Check,
-  ChevronDown,
+  Coins,
   HelpCircle,
   Info,
   Lock,
   Sparkles,
   Star,
+  Trophy,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
+import { ArcadeGameThumbnail } from './components/arcade/arcadeCatalog';
 import { FixItDeck, StrategyGuide } from './components/FixItAndGuideView';
 import { GettingStartedTour } from './components/GettingStartedTour';
 import { GOOFY_MINI_GAMES, GoofyFishPhysicsArena } from './components/GoofyFishPhysicsArena';
 import { LandingPage } from './components/LandingPage';
+import { ModernSelect } from './components/ModernSelect';
 import { ParentSpace } from './components/ParentSpace';
 import { PuzzleStudio } from './components/PuzzleStudio';
 import { StickCharacter, StrandSketchIcon } from './components/StickFigures';
@@ -39,6 +42,7 @@ import {
   saveLocalState,
   updateCloudChildControls,
   updateCloudChildRewards,
+  updateCloudChildTokens,
   updateCloudFamilyPin,
   updateCloudFamilySound,
   updateCloudFixIt,
@@ -69,12 +73,6 @@ import type {
 
 const WELCOME_SEEN_KEY = 'pebblepond_welcome_seen_v1';
 
-const MINI_GAME_MASCOTS: Record<MiniGameId, AvatarId> = {
-  stepping_stones: 'stick_hopper',
-  hop_across: 'noodle_runner',
-  keep_rolling: 'roller_sprout',
-};
-
 function computeNextStreak(child: ChildProfile, todayKey: string): number {
   if (child.lastActiveDate === todayKey) {
     return Math.max(1, child.currentStreak);
@@ -98,16 +96,12 @@ export default function App() {
   );
   const [activeTab, setActiveTab] = useState<AppTab>('today');
   const [activePuzzle, setActivePuzzle] = useState<StemPuzzle | null>(null);
-  const [activeMiniGame, setActiveMiniGame] = useState<{
-    gameId: MiniGameId;
-    mode: 'sprint' | 'arcade';
-  } | null>(null);
+  const [activeMiniGameId, setActiveMiniGameId] = useState<MiniGameId | null>(null);
 
   const [bandFilter, setBandFilter] = useState<YearBand | 'all'>('all');
   const [strandFilter, setStrandFilter] = useState<MathStrand | 'all'>('all');
   const [tourOpen, setTourOpen] = useState<boolean>(false);
   const [tipsOpen, setTipsOpen] = useState<boolean>(false);
-  const [childMenuOpen, setChildMenuOpen] = useState<boolean>(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [showLanding, setShowLanding] = useState<boolean>(() => {
     try {
@@ -119,16 +113,15 @@ export default function App() {
 
   // Close open overlays smoothly on Escape
   useEffect(() => {
-    if (!tipsOpen && !childMenuOpen) return;
+    if (!tipsOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setTipsOpen(false);
-        setChildMenuOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [tipsOpen, childMenuOpen]);
+  }, [tipsOpen]);
 
   // Sync sound engine with family setting
   useEffect(() => {
@@ -339,6 +332,21 @@ export default function App() {
     }
   };
 
+  const handleGiftTokens = (childId: string, amount: number) => {
+    const target = state.children.find((c) => c.id === childId);
+    if (!target || amount <= 0) return;
+    const nextTokens = Math.min(9999, target.gameTokens + amount);
+    setState((prev) => ({
+      ...prev,
+      children: prev.children.map((c) =>
+        c.id === childId ? { ...c, gameTokens: nextTokens } : c,
+      ),
+    }));
+    if (user) {
+      void updateCloudChildTokens(user.uid, childId, nextTokens);
+    }
+  };
+
   const handleDeleteChild = (childId: string) => {
     if (state.children.length <= 1) return;
     setState((prev) => {
@@ -399,7 +407,7 @@ export default function App() {
       nextTodayPuzzles >= activeChild.dailyPuzzleTarget &&
       todaySprintsDone >= activeChild.dailySprintTarget;
 
-    const tokenGain = (newlyCompleted ? 1 : 0) + (justHitGoal ? 2 : 0);
+    const tokenGain = (newlyCompleted ? 2 : 0) + (extensionBonus > 0 ? 1 : 0) + (justHitGoal ? 2 : 0);
     const totalStarGain = starGain + extensionBonus;
 
     let newSession: ActivitySession | null = null;
@@ -453,50 +461,111 @@ export default function App() {
         void createCloudSession(user.uid, newSession);
       }
     }
+
+    if (tokenGain > 0) {
+      soundFx.token();
+      showNotice(
+        `+${tokenGain} Game Token${tokenGain > 1 ? 's' : ''} earned! Spend tokens in the Games arcade.`,
+      );
+    }
+  };
+
+  const spendOneToken = (): boolean => {
+    if (activeChild.gameTokens < 1) {
+      showNotice('You need 1 Game Token to play — solve a puzzle (+2) or quick practice (+1)!');
+      return false;
+    }
+    const nextTokens = Math.max(0, activeChild.gameTokens - 1);
+    setState((prev) => ({
+      ...prev,
+      children: prev.children.map((c) =>
+        c.id === activeChild.id ? { ...c, gameTokens: nextTokens } : c,
+      ),
+    }));
+    if (user) {
+      void updateCloudChildTokens(user.uid, activeChild.id, nextTokens);
+    }
+    return true;
   };
 
   const handleLaunchMiniGame = (gameId: MiniGameId) => {
     if (!activeChild.arcadeEnabled) return;
-    soundFx.hop();
+    if (!spendOneToken()) return;
+    soundFx.token();
     setActivePuzzle(null);
-    setActiveMiniGame({ gameId, mode: 'sprint' });
+    setActiveMiniGameId(gameId);
   };
 
   const handleCompleteMiniGame = (result: {
     gameId: MiniGameId;
-    mode: 'sprint' | 'arcade';
-    strand: MathStrand;
     score: number;
-    totalQuestions: number;
-    bestStreak: number;
+    bestCombo: number;
     durationSec: number;
-    missed: SprintQuestion[];
+    missedRevive?: SprintQuestion;
   }) => {
-    const starsEarned = result.score >= 8 ? 3 : result.score >= 5 ? 2 : 1;
-    const nextTodaySprints = todaySprintsDone + 1;
-    const justHitGoal =
-      !dailyGoalMet &&
-      todayPuzzlesDone >= activeChild.dailyPuzzleTarget &&
-      nextTodaySprints >= activeChild.dailySprintTarget;
-    const tokenGain = (result.mode === 'sprint' ? 1 : 0) + (justHitGoal ? 2 : 0);
-
     const newSession: ActivitySession = {
       id: makeSafeId('sess'),
       ownerId: user?.uid ?? 'local_guest',
       childId: activeChild.id,
-      mode: result.mode,
+      mode: 'arcade',
       gameId: result.gameId,
-      strand: result.strand,
+      strand: 'logic',
       yearBand: activeChildBand,
-      score: result.score,
-      totalQuestions: Math.max(1, result.totalQuestions),
-      bestStreak: result.bestStreak,
-      starsEarned,
-      durationSec: result.durationSec,
+      score: Math.min(500, Math.max(0, Math.round(result.score))),
+      totalQuestions: 1,
+      bestStreak: Math.min(500, Math.max(0, Math.round(result.bestCombo))),
+      starsEarned: 0,
+      durationSec: Math.min(7200, Math.max(1, result.durationSec)),
       dateKey: todayKey,
     };
 
-    // Add up to 3 unique missed questions to Practice
+    // If a child missed the optional Maths Revive, gently queue it in Practice for +1 Token later
+    const existingPrompts = new Set(
+      state.fixits
+        .filter((f) => f.childId === activeChild.id && !f.resolved)
+        .map((f) => f.prompt),
+    );
+    const newFixIts: FixItItem[] =
+      result.missedRevive && !existingPrompts.has(result.missedRevive.prompt)
+        ? [
+            {
+              id: makeSafeId('fix'),
+              ownerId: user?.uid ?? 'local_guest',
+              childId: activeChild.id,
+              strand: result.missedRevive.strand,
+              prompt: result.missedRevive.prompt,
+              answer: result.missedRevive.correctAnswer,
+              explanation: result.missedRevive.explanation,
+              yearLevel: result.missedRevive.yearLevel,
+              resolved: false,
+              attempts: 1,
+            },
+          ]
+        : [];
+
+    setState((prev) => ({
+      ...prev,
+      sessions: [newSession, ...prev.sessions],
+      fixits: [...newFixIts, ...prev.fixits],
+    }));
+
+    if (user) {
+      void createCloudSession(user.uid, newSession);
+      newFixIts.forEach((f) => {
+        void createCloudFixIt(user.uid, f);
+      });
+    }
+  };
+
+  const handleCompletePracticeWarmUp = (result: {
+    strand: MathStrand;
+    score: number;
+    totalQuestions: number;
+    missed: SprintQuestion[];
+  }) => {
+    const earnedToken = result.score >= 3 ? 1 : 0;
+    const starGain = result.score >= 4 ? 2 : result.score >= 2 ? 1 : 0;
+
     const existingPrompts = new Set(
       state.fixits
         .filter((f) => f.childId === activeChild.id && !f.resolved)
@@ -518,10 +587,26 @@ export default function App() {
         attempts: 1,
       }));
 
+    const warmUpSession: ActivitySession = {
+      id: makeSafeId('sess'),
+      ownerId: user?.uid ?? 'local_guest',
+      childId: activeChild.id,
+      mode: 'sprint',
+      gameId: 'practice_warmup',
+      strand: result.strand,
+      yearBand: activeChildBand,
+      score: result.score,
+      totalQuestions: Math.max(1, result.totalQuestions),
+      bestStreak: result.score,
+      starsEarned: starGain,
+      durationSec: 60,
+      dateKey: todayKey,
+    };
+
     const updatedChild: ChildProfile = {
       ...activeChild,
-      gameTokens: activeChild.gameTokens + tokenGain,
-      totalStars: activeChild.totalStars + starsEarned,
+      gameTokens: activeChild.gameTokens + earnedToken,
+      totalStars: activeChild.totalStars + starGain,
       currentStreak: computeNextStreak(activeChild, todayKey),
       lastActiveDate: todayKey,
     };
@@ -529,12 +614,12 @@ export default function App() {
     setState((prev) => ({
       ...prev,
       children: prev.children.map((c) => (c.id === activeChild.id ? updatedChild : c)),
-      sessions: [newSession, ...prev.sessions],
+      sessions: [warmUpSession, ...prev.sessions],
       fixits: [...newFixIts, ...prev.fixits],
     }));
 
     if (user) {
-      void createCloudSession(user.uid, newSession);
+      void createCloudSession(user.uid, warmUpSession);
       void updateCloudChildRewards(user.uid, activeChild.id, {
         gameTokens: updatedChild.gameTokens,
         totalStars: updatedChild.totalStars,
@@ -545,16 +630,22 @@ export default function App() {
         void createCloudFixIt(user.uid, f);
       });
     }
+
+    if (earnedToken > 0) {
+      showNotice('+1 Game Token earned from Quick Warm-Up!');
+    }
   };
 
   const handleResolveFixIt = (item: FixItItem, solved: boolean) => {
     if (item.resolved) return;
     const nextAttempts = Math.min(100, item.attempts + 1);
     const starGain = solved ? 2 : 0;
+    const tokenGain = solved ? 1 : 0;
 
     const updatedChild: ChildProfile = solved
       ? {
           ...activeChild,
+          gameTokens: activeChild.gameTokens + tokenGain,
           totalStars: activeChild.totalStars + starGain,
           currentStreak: computeNextStreak(activeChild, todayKey),
           lastActiveDate: todayKey,
@@ -605,20 +696,19 @@ export default function App() {
   const handleOpenPuzzle = (puzzle: StemPuzzle) => {
     soundFx.tap();
     setTipsOpen(false);
-    setActiveMiniGame(null);
+    setActiveMiniGameId(null);
     setActivePuzzle(puzzle);
   };
 
   const handleNavClick = (tab: AppTab) => {
     soundFx.tap();
-    setChildMenuOpen(false);
     setTipsOpen(false);
     setActivePuzzle(null);
-    setActiveMiniGame(null);
+    setActiveMiniGameId(null);
     setActiveTab(tab);
   };
 
-  const isInFocusMode = Boolean(activePuzzle || activeMiniGame);
+  const isInFocusMode = Boolean(activePuzzle || activeMiniGameId);
 
   const completedPuzzleTotal = useMemo(
     () =>
@@ -652,31 +742,31 @@ export default function App() {
         onStartPlaying={() => {
           dismissLanding();
           setActivePuzzle(null);
-          setActiveMiniGame(null);
+          setActiveMiniGameId(null);
           setActiveTab('today');
         }}
         onOpenPuzzle={(puzzle) => {
           dismissLanding();
-          setActiveMiniGame(null);
+          setActiveMiniGameId(null);
           setActiveTab('puzzles');
           setActivePuzzle(puzzle);
         }}
         onOpenGames={() => {
           dismissLanding();
           setActivePuzzle(null);
-          setActiveMiniGame(null);
+          setActiveMiniGameId(null);
           setActiveTab('minigames');
         }}
         onOpenParentSpace={() => {
           dismissLanding();
           setActivePuzzle(null);
-          setActiveMiniGame(null);
+          setActiveMiniGameId(null);
           setActiveTab('parent');
         }}
         onStartTour={() => {
           dismissLanding();
           setActivePuzzle(null);
-          setActiveMiniGame(null);
+          setActiveMiniGameId(null);
           setActiveTab('today');
           setTourOpen(true);
         }}
@@ -809,86 +899,60 @@ export default function App() {
             }}
             onSaveProgress={handleSavePuzzleProgress}
           />
-        ) : activeMiniGame ? (
+        ) : activeMiniGameId ? (
           <GoofyFishPhysicsArena
-            key={`${activeChild.id}_${activeMiniGame.gameId}_${activeMiniGame.mode}`}
-            gameId={activeMiniGame.gameId}
-            mode={activeMiniGame.mode}
+            key={`${activeChild.id}_${activeMiniGameId}`}
+            gameId={activeMiniGameId}
             childYearLevel={activeChild.yearLevel}
             childAvatar={activeChild.avatarId}
-            timerMode={activeChild.sprintTimer}
-            onExit={() => setActiveMiniGame(null)}
-            onOpenPractice={() => {
+            bestScore={childSessions
+              .filter((s) => s.mode === 'arcade' && s.gameId === activeMiniGameId)
+              .reduce((m, s) => Math.max(m, s.score), 0)}
+            gameTokens={activeChild.gameTokens}
+            onSpendTokenForReplay={spendOneToken}
+            onExit={() => setActiveMiniGameId(null)}
+            onGoEarnTokens={(dest) => {
               soundFx.tap();
-              setActiveMiniGame(null);
-              setActiveTab('fixit');
+              setActiveMiniGameId(null);
+              setActiveTab(dest);
             }}
             onComplete={handleCompleteMiniGame}
           />
         ) : activeTab === 'today' ? (
           <div className="max-w-3xl mx-auto space-y-6">
-            {/* Quiet 1-Line Greeting & Stars */}
+            {/* Quiet 1-Line Greeting, Stars & Tokens */}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="relative flex items-center gap-2.5">
                 <h1 className="text-xl sm:text-2xl font-bold text-[#1E293B]">
                   Hi, {activeChild.name}
                 </h1>
                 {state.children.length > 1 && (
-                  <div className="relative">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        soundFx.tap();
-                        setChildMenuOpen((o) => !o);
-                      }}
-                      className="min-h-[36px] px-2.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-200/60 inline-flex items-center gap-1 transition-colors"
-                    >
-                      <span>Switch</span>
-                      <ChevronDown className="w-3.5 h-3.5" />
-                    </button>
-                    {childMenuOpen && (
-                      <>
-                        <div
-                          className="fixed inset-0 z-10"
-                          onClick={() => setChildMenuOpen(false)}
-                          aria-hidden="true"
-                        />
-                        <div className="absolute left-0 mt-1.5 w-48 sketch-card-ink rounded-xl p-1.5 z-20 space-y-0.5">
-                          {state.children.map((child) => {
-                            const selected = child.id === activeChild.id;
-                            return (
-                              <button
-                                key={child.id}
-                                type="button"
-                                onClick={() => {
-                                  soundFx.tap();
-                                  setActiveChildId(child.id);
-                                  setChildMenuOpen(false);
-                                }}
-                                className={`w-full min-h-[42px] px-2.5 rounded-lg flex items-center justify-between gap-2 text-left text-sm font-semibold transition-colors ${
-                                  selected
-                                    ? 'bg-[#CCFBF1]/50 text-[#0F766E]'
-                                    : 'text-slate-700 hover:bg-slate-100'
-                                }`}
-                              >
-                                <span className="inline-flex items-center gap-2">
-                                  <StickCharacter avatar={child.avatarId} size={24} />
-                                  <span>{child.name}</span>
-                                </span>
-                                <span className="text-xs font-mono text-slate-400">
-                                  Y{child.yearLevel}
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </>
-                    )}
-                  </div>
+                  <ModernSelect
+                    value={activeChild.id}
+                    onChange={(id) => setActiveChildId(id)}
+                    ariaLabel="Switch child profile"
+                    size="sm"
+                    fullWidth={false}
+                    triggerLabelOverride="Switch"
+                    menuClassName="min-w-[196px]"
+                    options={state.children.map((child) => ({
+                      value: child.id,
+                      label: child.name,
+                      meta: `Y${child.yearLevel}`,
+                      icon: <StickCharacter avatar={child.avatarId} size={24} />,
+                    }))}
+                  />
                 )}
               </div>
 
               <div className="flex items-center gap-3 text-sm font-mono tabular-nums font-semibold text-slate-600">
+                <span className="inline-flex items-center gap-1 text-[#B45309]">
+                  <Coins className="w-4 h-4 text-[#D97706]" />
+                  {activeChild.gameTokens} {activeChild.gameTokens === 1 ? 'token' : 'tokens'}
+                </span>
+                <span className="text-slate-300" aria-hidden="true">
+                  ·
+                </span>
                 <span className="inline-flex items-center gap-1 text-[#B45309]">
                   <Star className="w-4 h-4 fill-[#F59E0B] text-[#F59E0B]" />
                   {activeChild.totalStars}
@@ -1011,13 +1075,13 @@ export default function App() {
                     </h3>
                     <p className="text-sm text-slate-600">
                       {activeChild.arcadeEnabled
-                        ? '3 calm stick-figure maths games'
+                        ? `6 playable Goofy Fish games · ${activeChild.gameTokens} token${activeChild.gameTokens === 1 ? '' : 's'} ready`
                         : 'Games are paused in Parents'}
                     </p>
                   </div>
                 </div>
                 <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#0D9488]">
-                  <span>{activeChild.arcadeEnabled ? 'Play a game' : 'View games'}</span>
+                  <span>{activeChild.arcadeEnabled ? 'Enter arcade' : 'View games'}</span>
                   <ArrowRight className="w-4 h-4" />
                 </span>
               </button>
@@ -1183,18 +1247,77 @@ export default function App() {
           </div>
         ) : activeTab === 'minigames' ? (
           <div className="space-y-6">
-            <div>
-              <h1 className="text-2xl sm:text-3xl font-bold text-[#1E293B]">Games</h1>
-              <p className="text-sm text-slate-600 mt-1">
-                Pick a stick-figure game. Questions are set for Year {activeChild.yearLevel}.
-              </p>
+            {/* Arcade Header & Token Wallet */}
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <h1 className="text-2xl sm:text-3xl font-bold text-[#1E293B]">
+                  Goofy Fish Arcade
+                </h1>
+                <p className="text-sm text-slate-600 mt-1">
+                  Six real one-input stick-figure games earned by solving maths puzzles and practice rounds.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 text-sm">
+                <div className="inline-flex items-center gap-2 font-mono tabular-nums font-bold text-[#B45309]">
+                  <Coins className="w-4 h-4 text-[#D97706]" />
+                  <span>
+                    {activeChild.gameTokens}{' '}
+                    {activeChild.gameTokens === 1 ? 'Token' : 'Tokens'}
+                  </span>
+                </div>
+                <span className="text-slate-300" aria-hidden="true">
+                  ·
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleNavClick('fixit')}
+                  className="min-h-[40px] px-3.5 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-[#1E293B] hover:border-[#0D9488] hover:text-[#0D9488] inline-flex items-center gap-1.5"
+                >
+                  <span>Earn Tokens</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
 
-            {openFixItCount > 0 && (
+            {/* Zero-Tokens Friendly Guide */}
+            {activeChild.arcadeEnabled && activeChild.gameTokens < 1 && (
+              <div className="rounded-2xl bg-[#FFFBEB] border border-[#FDE68A] px-5 py-4 flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-3.5">
+                  <StickCharacter avatar="goofy_fish" mood="happy" size={44} className="shrink-0" />
+                  <div className="space-y-0.5">
+                    <div className="text-sm font-bold text-[#92400E]">
+                      Your token jar is empty — earn more by cracking maths!
+                    </div>
+                    <p className="text-xs text-slate-600">
+                      Solve any Puzzle board for +2 Tokens, or complete a 5-question Practice Warm-Up for +1 Token.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleNavClick('puzzles')}
+                    className="tactile-btn min-h-[42px] px-4 rounded-xl bg-[#0D9488] text-white text-xs font-semibold hover:bg-[#0F766E]"
+                  >
+                    Solve a Puzzle (+2)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleNavClick('fixit')}
+                    className="tactile-btn min-h-[42px] px-4 rounded-xl bg-white border border-[#F59E0B]/60 text-[#92400E] text-xs font-semibold hover:bg-[#FEF3C7]/60"
+                  >
+                    Quick Practice (+1)
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {openFixItCount > 0 && activeChild.gameTokens >= 1 && (
               <div className="rounded-2xl bg-[#FFFBEB] border border-[#FDE68A] px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
                 <span className="text-sm font-medium text-[#92400E]">
                   {openFixItCount} tricky question{openFixItCount === 1 ? '' : 's'} waiting in
-                  Practice for double stars.
+                  Practice — each one solved earns +1 Game Token &amp; 2× stars.
                 </span>
                 <button
                   type="button"
@@ -1214,7 +1337,7 @@ export default function App() {
                 </div>
                 <h2 className="text-lg font-bold text-[#1E293B]">Games are taking a break</h2>
                 <p className="text-sm text-slate-600">
-                  A grown-up can switch games back on anytime inside Parents.
+                  A grown-up can switch the arcade back on anytime inside Parents.
                 </p>
                 <button
                   type="button"
@@ -1226,43 +1349,64 @@ export default function App() {
                 </button>
               </div>
             ) : (
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
                 {GOOFY_MINI_GAMES.map((game) => {
-                  const gameSessions = childSessions.filter((s) => s.gameId === game.id);
+                  const gameSessions = childSessions.filter(
+                    (s) => s.mode === 'arcade' && s.gameId === game.id,
+                  );
                   const bestScore = gameSessions.reduce((m, s) => Math.max(m, s.score), 0);
+                  const hasTokens = activeChild.gameTokens >= 1;
 
                   return (
                     <div
                       key={game.id}
-                      className="sketch-card rounded-2xl p-6 flex flex-col justify-between gap-6"
+                      className="sketch-card rounded-2xl p-5 flex flex-col justify-between gap-4 hover:border-[#0D9488] transition-colors"
                     >
-                      <div className="space-y-4">
-                        <div className="flex items-center justify-between">
-                          <StickCharacter
-                            avatar={MINI_GAME_MASCOTS[game.id]}
-                            mood="hop"
-                            size={64}
-                          />
-                          {gameSessions.length > 0 && (
-                            <span className="text-xs font-mono tabular-nums text-slate-500">
-                              Best {bestScore}/10
+                      <div className="space-y-3.5">
+                        <ArcadeGameThumbnail gameId={game.id} />
+
+                        <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
+                          <span className="font-medium">{game.controlShort}</span>
+                          {gameSessions.length > 0 ? (
+                            <span className="font-mono tabular-nums font-semibold text-[#1E293B] inline-flex items-center gap-1">
+                              <Trophy className="w-3.5 h-3.5 text-[#D97706]" />
+                              Best {bestScore} {game.scoreUnit}
                             </span>
+                          ) : (
+                            <span className="font-mono text-slate-400">New</span>
                           )}
                         </div>
 
-                        <div className="space-y-1.5">
-                          <h2 className="text-xl font-bold text-[#1E293B]">{game.title}</h2>
+                        <div className="space-y-1">
+                          <h2 className="text-lg font-bold text-[#1E293B]">{game.title}</h2>
                           <p className="text-sm text-slate-600 leading-relaxed">{game.tagline}</p>
                         </div>
                       </div>
 
                       <button
                         type="button"
-                        onClick={() => handleLaunchMiniGame(game.id)}
-                        className="tactile-btn w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#0D9488] text-white text-sm font-semibold hover:bg-[#0F766E]"
+                        onClick={() =>
+                          hasTokens
+                            ? handleLaunchMiniGame(game.id)
+                            : handleNavClick('puzzles')
+                        }
+                        className={`tactile-btn w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors ${
+                          hasTokens
+                            ? 'bg-[#0D9488] text-white hover:bg-[#0F766E]'
+                            : 'bg-[#F3F2EE] text-slate-700 border border-slate-200 hover:border-[#0D9488]'
+                        }`}
                       >
-                        <span>Play</span>
-                        <ArrowRight className="w-4 h-4" />
+                        {hasTokens ? (
+                          <>
+                            <span>Play · 1 Token</span>
+                            <ArrowRight className="w-4 h-4" />
+                          </>
+                        ) : (
+                          <>
+                            <span>Earn 1 Token to Play</span>
+                            <ArrowRight className="w-4 h-4" />
+                          </>
+                        )}
                       </button>
                     </div>
                   );
@@ -1274,7 +1418,10 @@ export default function App() {
           <FixItDeck
             items={childFixIts}
             childAvatar={activeChild.avatarId}
+            childYearLevel={activeChild.yearLevel}
+            gameTokens={activeChild.gameTokens}
             onResolveFixIt={handleResolveFixIt}
+            onCompleteWarmUp={handleCompletePracticeWarmUp}
             onOpenMiniGames={() => handleNavClick('minigames')}
           />
         ) : activeTab === 'guide' ? (
@@ -1291,6 +1438,7 @@ export default function App() {
             onSelectChild={(id) => setActiveChildId(id)}
             onCreateChild={handleCreateChild}
             onUpdateChildControls={handleUpdateChildControls}
+            onGiftTokens={handleGiftTokens}
             onDeleteChild={handleDeleteChild}
             onUpdatePin={handleUpdatePin}
             onToggleSound={handleToggleSound}
@@ -1332,7 +1480,7 @@ export default function App() {
               onClick={() => {
                 soundFx.tap();
                 setActivePuzzle(null);
-                setActiveMiniGame(null);
+                setActiveMiniGameId(null);
                 setActiveTab('today');
                 setTourOpen(true);
               }}
@@ -1351,7 +1499,6 @@ export default function App() {
               onClick={() => {
                 soundFx.tap();
                 setTipsOpen(false);
-                setChildMenuOpen(false);
                 setTourOpen(false);
                 setShowLanding(true);
                 window.scrollTo({ top: 0, behavior: 'auto' });
