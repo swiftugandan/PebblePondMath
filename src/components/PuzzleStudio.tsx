@@ -14,9 +14,27 @@ import {
 } from 'lucide-react';
 import { PROBLEM_STRATEGIES, STRAND_META } from '../data/stemCurriculum';
 import { soundFx } from '../lib/doodleSoundFx';
+import { usePointerDrag } from '../lib/usePointerDrag';
 import type { PuzzleProgress, StemPuzzle, StickMood, StrategyId } from '../types';
 import { RoughNotesOverlay } from './RoughNotesOverlay';
 import { StickCharacter, UkCoinSketch } from './StickFigures';
+
+type SymColor = 'red' | 'green' | 'blue';
+
+type PuzzleDragPayload =
+  | { kind: 'spatial_pool'; value: number }
+  | { kind: 'spatial_slot'; fromIdx: number; value: number }
+  | { kind: 'rail_coin'; fromIdx: number; value: number }
+  | { kind: 'shop_shelf'; value: number; isStamps: boolean }
+  | { kind: 'shop_tray'; idx: number; value: number; isStamps: boolean }
+  | { kind: 'sym_tile'; fromIdx: number; color: SymColor }
+  | { kind: 'bucket_unit'; fromIdx: number; amount: 1 | 2; itemLabel: string };
+
+const SYM_STYLE_MAP: Record<SymColor, { bg: string; border: string; text: string; letter: string; name: string }> = {
+  red: { bg: '#FEE2E2', border: '#E11D48', text: '#9F1239', letter: 'R', name: 'Red' },
+  green: { bg: '#CCFBF1', border: '#0D9488', text: '#115E59', letter: 'G', name: 'Green' },
+  blue: { bg: '#E0F2FE', border: '#0284C7', text: '#075985', letter: 'B', name: 'Blue' },
+};
 
 interface PuzzleStudioProps {
   puzzle: StemPuzzle;
@@ -79,8 +97,8 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
   // 3. coin_rail
   const [railCoins, setRailCoins] = useState<number[]>([1, 10, 5, 20, 2]);
   const [selectedRailIdx, setSelectedRailIdx] = useState<number | null>(null);
-  // 4. symmetry_line
-  const [symSquares, setSymSquares] = useState<Array<'red' | 'green' | 'blue'>>([
+  // 4. symmetry_line (fixed 2 Red, 2 Green, 2 Blue tiles)
+  const [symSquares, setSymSquares] = useState<SymColor[]>([
     'red',
     'blue',
     'green',
@@ -88,6 +106,7 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
     'blue',
     'green',
   ]);
+  const [selectedSymIdx, setSelectedSymIdx] = useState<number | null>(null);
   // 5. crew_builder
   const [countA, setCountA] = useState<number>(
     Number((puzzle.config.itemA as { min?: number } | undefined)?.min ?? 1),
@@ -227,6 +246,159 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
       setWhatIfStatus('nudge');
     }
   };
+
+  // ==================== UNIFIED POINTER DRAG-AND-DROP ====================
+
+  const swapRailSlots = (fromIdx: number, toIdx: number) => {
+    if (fromIdx === toIdx) return;
+    soundFx.tap();
+    markBoardMove();
+    const next = [...railCoins];
+    [next[fromIdx], next[toIdx]] = [next[toIdx], next[fromIdx]];
+    setRailCoins(next);
+    setSelectedRailIdx(null);
+
+    const f3 = next[0] + next[1] + next[2];
+    const l3 = next[2] + next[3] + next[4];
+    const dbl = next[4] === next[0] * 2;
+    if (f3 === 27 && l3 === 31 && dbl) {
+      const key = next.map((c) => `${c}p`).join(', ');
+      recordDiscovery(key, `Every clue matches! Order: ${key}`);
+    }
+  };
+
+  const swapSymSlots = (fromIdx: number, toIdx: number) => {
+    if (fromIdx === toIdx) return;
+    soundFx.tap();
+    markBoardMove();
+    setMood('idle');
+    setSymSquares((prev) => {
+      const next = [...prev];
+      [next[fromIdx], next[toIdx]] = [next[toIdx], next[fromIdx]];
+      return next;
+    });
+    setSelectedSymIdx(null);
+  };
+
+  const { dragState, startPointerDrag, shouldIgnoreClick, cancelDrag } =
+    usePointerDrag<PuzzleDragPayload>({
+      onDragStart: () => {
+        soundFx.tap();
+      },
+      onDrop: (payload, zoneId) => {
+        switch (payload.kind) {
+          case 'spatial_pool': {
+            if (zoneId && zoneId.startsWith('spatial-slot-')) {
+              const toIdx = Number(zoneId.replace('spatial-slot-', ''));
+              if (!Number.isNaN(toIdx)) {
+                soundFx.hop();
+                markBoardMove();
+                setMood('idle');
+                setSpatialSlots((prev) => {
+                  const next = prev.map((v) => (v === payload.value ? null : v));
+                  next[toIdx] = payload.value;
+                  return next;
+                });
+                setSelectedTile(null);
+              }
+            }
+            break;
+          }
+          case 'spatial_slot': {
+            if (zoneId && zoneId.startsWith('spatial-slot-')) {
+              const toIdx = Number(zoneId.replace('spatial-slot-', ''));
+              if (!Number.isNaN(toIdx) && toIdx !== payload.fromIdx) {
+                soundFx.hop();
+                markBoardMove();
+                setMood('idle');
+                setSpatialSlots((prev) => {
+                  const next = [...prev];
+                  const displaced = next[toIdx];
+                  next[toIdx] = prev[payload.fromIdx];
+                  next[payload.fromIdx] = displaced;
+                  return next;
+                });
+                setSelectedTile(null);
+              }
+            } else {
+              // Dragged off the board -> return tile to rack
+              soundFx.erase();
+              markBoardMove();
+              setMood('idle');
+              setSpatialSlots((prev) => {
+                const next = [...prev];
+                next[payload.fromIdx] = null;
+                return next;
+              });
+              setSelectedTile(null);
+            }
+            break;
+          }
+          case 'rail_coin': {
+            if (zoneId && zoneId.startsWith('rail-slot-')) {
+              const toIdx = Number(zoneId.replace('rail-slot-', ''));
+              if (!Number.isNaN(toIdx) && toIdx !== payload.fromIdx) {
+                swapRailSlots(payload.fromIdx, toIdx);
+              }
+            }
+            break;
+          }
+          case 'shop_shelf': {
+            if (zoneId === 'shop-tray') {
+              const maxCoins = Number(puzzle.config.maxCoins ?? 10);
+              if (coinTray.length < maxCoins) {
+                soundFx.hop();
+                markBoardMove();
+                setMood('idle');
+                setCoinTray((prev) => (prev.length < maxCoins ? [...prev, payload.value] : prev));
+              }
+            }
+            break;
+          }
+          case 'shop_tray': {
+            if (zoneId !== 'shop-tray') {
+              soundFx.erase();
+              markBoardMove();
+              setCoinTray((prev) => prev.filter((_, i) => i !== payload.idx));
+            }
+            break;
+          }
+          case 'sym_tile': {
+            if (zoneId && zoneId.startsWith('sym-slot-')) {
+              const toIdx = Number(zoneId.replace('sym-slot-', ''));
+              if (!Number.isNaN(toIdx) && toIdx !== payload.fromIdx) {
+                swapSymSlots(payload.fromIdx, toIdx);
+              }
+            }
+            break;
+          }
+          case 'bucket_unit': {
+            if (zoneId && zoneId.startsWith('bucket-slot-')) {
+              const toIdx = Number(zoneId.replace('bucket-slot-', ''));
+              if (!Number.isNaN(toIdx) && toIdx !== payload.fromIdx) {
+                const totalCap = Math.max(3, Number(puzzle.config.total ?? 25) - 2);
+                const available = Math.max(0, bucketVals[payload.fromIdx] - 1);
+                const room = Math.max(0, totalCap - bucketVals[toIdx]);
+                const moved = Math.min(payload.amount, available, room);
+                if (moved > 0) {
+                  soundFx.hop();
+                  markBoardMove();
+                  setMood('idle');
+                  setBucketVals((prev) =>
+                    prev.map((val, i) => {
+                      if (i === payload.fromIdx) return val - moved;
+                      if (i === toIdx) return val + moved;
+                      return val;
+                    }),
+                  );
+                }
+              }
+            }
+            break;
+          }
+        }
+      },
+    });
 
   // ==================== MANIPULATIVE RENDERERS ====================
 
@@ -638,58 +810,117 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
           </div>
         </div>
 
-        {/* Picker buttons */}
+        {/* Picker buttons (drag into tray or tap to add) */}
         <div>
           <p className="text-xs font-semibold text-slate-600 mb-2">
-            Tap to add {isStamps ? 'stamps to the parcel' : 'coins to the tray'}:
+            Drag or tap {isStamps ? 'stamps onto the parcel' : 'coins into the tray'}:
           </p>
           <div className="flex flex-wrap items-center gap-3">
-            {coins.map((c) => (
-              <button
-                key={c}
-                type="button"
-                onClick={() => addCoin(c)}
-                className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border-2 border-[#1E293B] bg-white hover:-translate-y-0.5 transition-transform shadow-[2px_2px_0_0_#CBD5E1]"
-              >
-                {isStamps ? (
-                  <span className="w-10 h-10 rounded border-2 border-dashed border-[#0D9488] bg-[#CCFBF1]/40 flex items-center justify-center font-mono font-bold text-sm text-[#1E293B]">
-                    {c}p
-                  </span>
-                ) : (
-                  <UkCoinSketch pence={c} size={42} />
-                )}
-                <span className="text-sm font-semibold text-slate-800">+ {c}p</span>
-              </button>
-            ))}
+            {coins.map((c) => {
+              const isDraggingThis =
+                dragState?.payload.kind === 'shop_shelf' && dragState.payload.value === c;
+              return (
+                <button
+                  key={c}
+                  type="button"
+                  onPointerDown={(e) =>
+                    startPointerDrag(e, { kind: 'shop_shelf', value: c, isStamps })
+                  }
+                  onClick={() => {
+                    if (shouldIgnoreClick()) return;
+                    addCoin(c);
+                  }}
+                  className={`touch-none select-none cursor-grab active:cursor-grabbing inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border-2 border-[#1E293B] bg-white hover:-translate-y-0.5 transition-all shadow-[2px_2px_0_0_#CBD5E1] ${
+                    isDraggingThis ? 'opacity-45 scale-95' : ''
+                  }`}
+                >
+                  {isStamps ? (
+                    <span className="w-10 h-10 rounded border-2 border-dashed border-[#0D9488] bg-[#CCFBF1]/40 flex items-center justify-center font-mono font-bold text-sm text-[#1E293B]">
+                      {c}p
+                    </span>
+                  ) : (
+                    <UkCoinSketch pence={c} size={42} />
+                  )}
+                  <span className="text-sm font-semibold text-slate-800">+ {c}p</span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
-        {/* Active tray */}
-        <div className="min-h-[120px] rounded-xl border-2 border-dashed border-slate-300 bg-white/80 p-4 flex flex-wrap items-center gap-2.5">
-          {coinTray.length === 0 ? (
-            <p className="text-sm text-slate-400 mx-auto">
-              Tap {isStamps ? 'stamps' : 'coins'} above to make {targetPence}p. Tap a piece here to take it off.
-            </p>
-          ) : (
-            coinTray.map((val, idx) => (
-              <button
-                key={`${val}_${idx}`}
-                type="button"
-                onClick={() => removeAt(idx)}
-                title="Click to remove"
-                className="hover:scale-95 transition-transform"
-              >
-                {isStamps ? (
-                  <span className="inline-flex items-center justify-center w-12 h-12 rounded-md border-2 border-dashed border-[#0D9488] bg-[#FEF3C7] font-mono font-bold text-sm text-[#1E293B]">
-                    {val}p
-                  </span>
-                ) : (
-                  <UkCoinSketch pence={val} size={46} />
-                )}
-              </button>
-            ))
-          )}
-        </div>
+        {/* Active tray drop zone */}
+        {(() => {
+          const shelfPayload =
+            dragState?.payload.kind === 'shop_shelf' ? dragState.payload : null;
+          const draggingTrayItem = dragState?.payload.kind === 'shop_tray';
+          const trayHovered = dragState?.hoveredZoneId === 'shop-tray';
+          return (
+            <div
+              data-drop-zone="shop-tray"
+              className={`min-h-[128px] rounded-xl border-2 border-dashed p-4 flex flex-wrap items-center gap-2.5 transition-all ${
+                shelfPayload && trayHovered
+                  ? 'border-[#0D9488] bg-[#CCFBF1]/35 ring-2 ring-[#0D9488]/30'
+                  : shelfPayload
+                    ? 'border-[#0D9488]/70 bg-[#CCFBF1]/15'
+                    : draggingTrayItem && !trayHovered
+                      ? 'border-amber-400 bg-amber-50/40'
+                      : 'border-slate-300 bg-white/80'
+              }`}
+            >
+              {coinTray.length === 0 ? (
+                <p
+                  className={`text-sm mx-auto text-center ${
+                    shelfPayload ? 'text-[#0F766E] font-semibold' : 'text-slate-400'
+                  }`}
+                >
+                  {shelfPayload
+                    ? `Drop here to add ${shelfPayload.value}p ${isStamps ? 'stamp' : 'coin'}`
+                    : `Drag or tap ${isStamps ? 'stamps' : 'coins'} above to make ${targetPence}p. Drag off or tap a piece here to remove it.`}
+                </p>
+              ) : (
+                <>
+                  {coinTray.map((val, idx) => {
+                    const isDraggingThis =
+                      dragState?.payload.kind === 'shop_tray' && dragState.payload.idx === idx;
+                    return (
+                      <button
+                        key={`${val}_${idx}`}
+                        type="button"
+                        onPointerDown={(e) =>
+                          startPointerDrag(e, { kind: 'shop_tray', idx, value: val, isStamps })
+                        }
+                        onClick={() => {
+                          if (shouldIgnoreClick()) return;
+                          removeAt(idx);
+                        }}
+                        title="Drag outside tray or tap to remove"
+                        className={`touch-none select-none cursor-grab active:cursor-grabbing hover:scale-95 transition-all ${
+                          isDraggingThis ? 'opacity-25 scale-90' : ''
+                        }`}
+                      >
+                        {isStamps ? (
+                          <span className="inline-flex items-center justify-center w-12 h-12 rounded-md border-2 border-dashed border-[#0D9488] bg-[#FEF3C7] font-mono font-bold text-sm text-[#1E293B]">
+                            {val}p
+                          </span>
+                        ) : (
+                          <UkCoinSketch pence={val} size={46} />
+                        )}
+                      </button>
+                    );
+                  })}
+                  {shelfPayload && (
+                    <span className="ml-auto text-xs font-semibold text-[#0F766E] px-2.5 py-1 rounded-lg bg-white/90 border border-[#0D9488]/40">
+                      Drop +{shelfPayload.value}p here
+                    </span>
+                  )}
+                </>
+              )}
+            </div>
+          );
+        })()}
+        <p className="text-center text-xs text-slate-500">
+          Drag {isStamps ? 'stamps' : 'coins'} into the {isStamps ? 'parcel' : 'tray'} (or tap to add). Drag out or tap a placed piece to remove it.
+        </p>
       </div>
     );
   };
@@ -701,52 +932,61 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
     const allGood = firstThree === 27 && lastThree === 31 && doubleCheck;
 
     const handleSlotClick = (idx: number) => {
-      soundFx.tap();
-      markBoardMove();
+      if (shouldIgnoreClick()) return;
       if (selectedRailIdx === null) {
+        soundFx.tap();
+        markBoardMove();
         setSelectedRailIdx(idx);
         return;
       }
       if (selectedRailIdx === idx) {
+        soundFx.tap();
         setSelectedRailIdx(null);
         return;
       }
-      const next = [...railCoins];
-      [next[selectedRailIdx], next[idx]] = [next[idx], next[selectedRailIdx]];
-      setRailCoins(next);
-      setSelectedRailIdx(null);
-
-      const f3 = next[0] + next[1] + next[2];
-      const l3 = next[2] + next[3] + next[4];
-      const dbl = next[4] === next[0] * 2;
-      if (f3 === 27 && l3 === 31 && dbl) {
-        const key = next.map((c) => `${c}p`).join(', ');
-        recordDiscovery(key, `Every clue matches! Order: ${key}`);
-      }
+      swapRailSlots(selectedRailIdx, idx);
     };
+
+    const draggingRailIdx =
+      dragState?.payload.kind === 'rail_coin' ? dragState.payload.fromIdx : null;
 
     return (
       <div className="space-y-6">
         <p className="text-sm text-slate-600">
-          Tap one coin, then tap another coin to swap their spots on the rail.
+          Drag any coin onto another slot to swap them — or tap one coin, then another.
         </p>
 
-        <div className="grid grid-cols-5 gap-3 py-4">
+        <div className="grid grid-cols-5 gap-2 sm:gap-3 py-4">
           {railCoins.map((val, idx) => {
             const selected = selectedRailIdx === idx;
+            const isSource = draggingRailIdx === idx;
+            const isDropHover =
+              draggingRailIdx !== null &&
+              draggingRailIdx !== idx &&
+              dragState?.hoveredZoneId === `rail-slot-${idx}`;
             return (
               <button
                 key={`${val}_${idx}`}
                 type="button"
+                data-drop-zone={`rail-slot-${idx}`}
+                onPointerDown={(e) =>
+                  startPointerDrag(e, { kind: 'rail_coin', fromIdx: idx, value: val })
+                }
                 onClick={() => handleSlotClick(idx)}
-                className={`p-3 rounded-xl border-2 flex flex-col items-center gap-2 transition-all ${
-                  selected
-                    ? 'border-[#0D9488] bg-[#CCFBF1]/50 -translate-y-1'
-                    : 'border-slate-300 bg-white hover:border-slate-800'
+                className={`touch-none select-none cursor-grab active:cursor-grabbing p-2.5 sm:p-3 rounded-xl border-2 flex flex-col items-center gap-2 transition-all ${
+                  isSource
+                    ? 'border-dashed border-slate-300 bg-slate-50 opacity-40 scale-95'
+                    : isDropHover
+                      ? 'border-[#0D9488] bg-[#CCFBF1]/60 ring-2 ring-[#0D9488]/35 scale-[1.04]'
+                      : selected
+                        ? 'border-[#0D9488] bg-[#CCFBF1]/50 -translate-y-1'
+                        : 'border-slate-300 bg-white hover:border-slate-800'
                 }`}
               >
-                <span className="text-[11px] font-mono text-slate-400">Slot {idx + 1}</span>
-                <UkCoinSketch pence={val} size={52} selected={selected} />
+                <span className="text-[11px] font-mono text-slate-500">
+                  {isDropHover ? 'Swap' : `Slot ${idx + 1}`}
+                </span>
+                <UkCoinSketch pence={val} size={52} selected={selected || isDropHover} />
               </button>
             );
           })}
@@ -794,45 +1034,28 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
   };
 
   const renderSymmetryLine = () => {
-    const counts = {
-      red: symSquares.filter((c) => c === 'red').length,
-      green: symSquares.filter((c) => c === 'green').length,
-      blue: symSquares.filter((c) => c === 'blue').length,
-    };
-    const balanced = counts.red === 2 && counts.green === 2 && counts.blue === 2;
     const isMirror =
       symSquares[0] === symSquares[5] &&
       symSquares[1] === symSquares[4] &&
       symSquares[2] === symSquares[3];
 
-    const cycle = (idx: number) => {
-      soundFx.tap();
-      markBoardMove();
-      setMood('idle');
-      const order: Array<'red' | 'green' | 'blue'> = ['red', 'green', 'blue'];
-      setSymSquares((prev) => {
-        const next = [...prev];
-        next[idx] = order[(order.indexOf(prev[idx]) + 1) % 3];
-        return next;
-      });
-    };
-
-    const styleMap = {
-      red: { bg: '#FEE2E2', border: '#E11D48', text: '#9F1239', letter: 'R' },
-      green: { bg: '#CCFBF1', border: '#0D9488', text: '#115E59', letter: 'G' },
-      blue: { bg: '#E0F2FE', border: '#0284C7', text: '#075985', letter: 'B' },
+    const handleTileClick = (idx: number) => {
+      if (shouldIgnoreClick()) return;
+      if (selectedSymIdx === null) {
+        soundFx.tap();
+        markBoardMove();
+        setSelectedSymIdx(idx);
+        return;
+      }
+      if (selectedSymIdx === idx) {
+        soundFx.tap();
+        setSelectedSymIdx(null);
+        return;
+      }
+      swapSymSlots(selectedSymIdx, idx);
     };
 
     const checkSym = () => {
-      if (!balanced) {
-        soundFx.splash();
-        setMood('oops');
-        setFeedback({
-          kind: 'nudge',
-          text: `You need 2 Red, 2 Green, and 2 Blue (currently ${counts.red}R, ${counts.green}G, ${counts.blue}B).`,
-        });
-        return;
-      }
       if (!isMirror) {
         soundFx.splash();
         setMood('thinking');
@@ -842,26 +1065,61 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
         });
         return;
       }
-      const key = symSquares.map((c) => styleMap[c].letter).join('');
+      const key = symSquares.map((c) => SYM_STYLE_MAP[c].letter).join('');
       recordDiscovery(key, `Mirror pattern found: ${key}!`);
+    };
+
+    const draggingSymIdx =
+      dragState?.payload.kind === 'sym_tile' ? dragState.payload.fromIdx : null;
+
+    const renderSymTile = (col: SymColor, idx: number) => {
+      const style = SYM_STYLE_MAP[col];
+      const isSelected = selectedSymIdx === idx;
+      const isSource = draggingSymIdx === idx;
+      const isDropHover =
+        draggingSymIdx !== null &&
+        draggingSymIdx !== idx &&
+        dragState?.hoveredZoneId === `sym-slot-${idx}`;
+
+      return (
+        <button
+          key={idx}
+          type="button"
+          data-drop-zone={`sym-slot-${idx}`}
+          aria-label={`Square ${idx + 1}: ${style.name}. Drag or tap to swap.`}
+          onPointerDown={(e) =>
+            startPointerDrag(e, { kind: 'sym_tile', fromIdx: idx, color: col })
+          }
+          onClick={() => handleTileClick(idx)}
+          className={`touch-none select-none cursor-grab active:cursor-grabbing w-14 h-14 sm:w-16 sm:h-16 rounded-xl border-2 font-mono font-bold text-lg transition-all flex flex-col items-center justify-center ${
+            isSource
+              ? 'opacity-35 scale-95 border-dashed'
+              : isDropHover
+                ? 'ring-2 ring-[#0D9488] scale-105 shadow-md'
+                : isSelected
+                  ? 'ring-2 ring-[#1E293B] -translate-y-1.5 shadow-md'
+                  : 'hover:-translate-y-0.5 shadow-[2px_2px_0_0_rgba(30,41,59,0.12)]'
+          }`}
+          style={{
+            backgroundColor: style.bg,
+            borderColor: isDropHover ? '#0D9488' : style.border,
+            color: style.text,
+          }}
+        >
+          <span>{style.letter}</span>
+          <span className="text-[10px] font-sans font-semibold opacity-80">
+            {isDropHover ? 'Swap' : idx + 1}
+          </span>
+        </button>
+      );
     };
 
     return (
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3 bg-[#F3F2EE] px-4 py-3 rounded-xl border border-slate-200 text-sm">
-          <div className="flex items-center gap-3 font-mono text-xs tabular-nums">
-            <span className={counts.red === 2 ? 'text-[#0D9488] font-bold' : 'text-slate-600'}>
-              Red: {counts.red}/2
-            </span>
-            <span>·</span>
-            <span className={counts.green === 2 ? 'text-[#0D9488] font-bold' : 'text-slate-600'}>
-              Green: {counts.green}/2
-            </span>
-            <span>·</span>
-            <span className={counts.blue === 2 ? 'text-[#0D9488] font-bold' : 'text-slate-600'}>
-              Blue: {counts.blue}/2
-            </span>
-            <span>·</span>
+          <div className="flex flex-wrap items-center gap-2.5 font-mono text-xs tabular-nums">
+            <span className="text-slate-700 font-semibold">Fixed tiles: 2R · 2G · 2B</span>
+            <span className="text-slate-400">·</span>
             <span className={isMirror ? 'text-[#0D9488] font-bold' : 'text-slate-500'}>
               {isMirror ? 'Mirror ✓' : 'Not a mirror yet'}
             </span>
@@ -876,47 +1134,14 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
         </div>
 
         <div className="flex items-center justify-center gap-2 sm:gap-3 py-8">
-          {symSquares.slice(0, 3).map((col, idx) => (
-            <button
-              key={idx}
-              type="button"
-              onClick={() => cycle(idx)}
-              className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl border-2 font-mono font-bold text-lg transition-transform hover:-translate-y-0.5 flex flex-col items-center justify-center"
-              style={{
-                backgroundColor: styleMap[col].bg,
-                borderColor: styleMap[col].border,
-                color: styleMap[col].text,
-              }}
-            >
-              <span>{styleMap[col].letter}</span>
-              <span className="text-[10px] font-sans font-medium">{idx + 1}</span>
-            </button>
-          ))}
+          {symSquares.slice(0, 3).map((col, idx) => renderSymTile(col, idx))}
           <div className="h-20 border-l-2 border-dashed border-[#1E293B] mx-1 sm:mx-2 flex items-center">
             <span className="sr-only">Mirror line</span>
           </div>
-          {symSquares.slice(3, 6).map((col, offset) => {
-            const idx = offset + 3;
-            return (
-              <button
-                key={idx}
-                type="button"
-                onClick={() => cycle(idx)}
-                className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl border-2 font-mono font-bold text-lg transition-transform hover:-translate-y-0.5 flex flex-col items-center justify-center"
-                style={{
-                  backgroundColor: styleMap[col].bg,
-                  borderColor: styleMap[col].border,
-                  color: styleMap[col].text,
-                }}
-              >
-                <span>{styleMap[col].letter}</span>
-                <span className="text-[10px] font-sans font-medium">{idx + 1}</span>
-              </button>
-            );
-          })}
+          {symSquares.slice(3, 6).map((col, offset) => renderSymTile(col, offset + 3))}
         </div>
         <p className="text-center text-xs text-slate-500">
-          Tap any square to switch its colour: Red (R), Green (G), or Blue (B).
+          Drag any colour tile onto another spot across the mirror line to swap — or tap two tiles to swap.
         </p>
       </div>
     );
@@ -1134,6 +1359,7 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
     const usedSet = new Set(spatialSlots.filter((v): v is number => v !== null));
 
     const placeOnSlot = (slotIdx: number) => {
+      if (shouldIgnoreClick()) return;
       soundFx.tap();
       markBoardMove();
       if (spatialSlots[slotIdx] !== null && selectedTile === null) {
@@ -1153,6 +1379,16 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
         setSelectedTile(null);
       }
     };
+
+    const draggingSpatial =
+      dragState?.payload.kind === 'spatial_pool' || dragState?.payload.kind === 'spatial_slot';
+    const draggingFromSlot =
+      dragState?.payload.kind === 'spatial_slot' ? dragState.payload.fromIdx : null;
+    const draggingPoolVal =
+      dragState?.payload.kind === 'spatial_pool' ? dragState.payload.value : null;
+    const returningToRack =
+      draggingFromSlot !== null &&
+      (!dragState?.hoveredZoneId || !dragState.hoveredZoneId.startsWith('spatial-slot-'));
 
     if (isCross) {
       const targetSums = (puzzle.config.targetSums as number[]) || [10, 8];
@@ -1188,20 +1424,37 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
 
       const renderPlate = (slotIdx: number, label: string) => {
         const val = spatialSlots[slotIdx];
+        const isSource = draggingFromSlot === slotIdx;
+        const isHovered =
+          draggingSpatial &&
+          draggingFromSlot !== slotIdx &&
+          dragState?.hoveredZoneId === `spatial-slot-${slotIdx}`;
         return (
           <button
             type="button"
+            data-drop-zone={`spatial-slot-${slotIdx}`}
+            onPointerDown={(e) => {
+              if (val !== null) {
+                startPointerDrag(e, { kind: 'spatial_slot', fromIdx: slotIdx, value: val });
+              }
+            }}
             onClick={() => placeOnSlot(slotIdx)}
-            className={`w-16 h-16 rounded-full border-2 font-mono text-xl font-bold tabular-nums flex flex-col items-center justify-center transition-all ${
-              val !== null
-                ? 'border-[#0D9488] bg-[#CCFBF1]/60 text-[#0F766E]'
-                : selectedTile !== null
-                  ? 'border-dashed border-[#0D9488] bg-[#CCFBF1]/20'
-                  : 'border-slate-400 bg-white text-slate-400'
+            className={`touch-none select-none w-16 h-16 rounded-full border-2 font-mono text-xl font-bold tabular-nums flex flex-col items-center justify-center transition-all ${
+              isSource
+                ? 'border-dashed border-slate-300 bg-slate-50 text-slate-300 opacity-45 scale-95'
+                : isHovered
+                  ? 'border-[#0D9488] bg-[#CCFBF1] text-[#0F766E] ring-2 ring-[#0D9488]/40 scale-105'
+                  : val !== null
+                    ? 'cursor-grab active:cursor-grabbing border-[#0D9488] bg-[#CCFBF1]/60 text-[#0F766E] hover:bg-[#CCFBF1]/80'
+                    : draggingSpatial || selectedTile !== null
+                      ? 'border-dashed border-[#0D9488] bg-[#CCFBF1]/20 text-slate-400'
+                      : 'border-slate-400 bg-white text-slate-400'
             }`}
           >
             <span>{val ?? '?'}</span>
-            <span className="text-[9px] font-sans font-normal text-slate-500">{label}</span>
+            <span className="text-[9px] font-sans font-normal text-slate-500">
+              {isHovered ? (val !== null ? 'Swap' : 'Drop') : label}
+            </span>
           </button>
         );
       };
@@ -1250,25 +1503,41 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
             <div>{renderPlate(4, 'Bottom')}</div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+          <div
+            data-drop-zone="spatial-rack"
+            className={`flex flex-wrap items-center justify-center gap-2.5 p-3 rounded-xl border-2 transition-colors ${
+              returningToRack
+                ? 'border-dashed border-[#0D9488] bg-[#CCFBF1]/20'
+                : 'border-transparent'
+            }`}
+          >
             {pool.map((n) => {
               const used = usedSet.has(n);
               const sel = selectedTile === n;
+              const isDraggingThis = draggingPoolVal === n;
               return (
                 <button
                   key={n}
                   type="button"
                   disabled={used}
+                  onPointerDown={(e) => {
+                    if (!used) {
+                      startPointerDrag(e, { kind: 'spatial_pool', value: n });
+                    }
+                  }}
                   onClick={() => {
+                    if (shouldIgnoreClick()) return;
                     soundFx.tap();
                     setSelectedTile(sel ? null : n);
                   }}
-                  className={`w-12 h-12 rounded-xl border-2 font-mono font-bold text-lg ${
+                  className={`touch-none select-none w-12 h-12 rounded-xl border-2 font-mono font-bold text-lg transition-all ${
                     used
                       ? 'border-slate-200 bg-slate-100 text-slate-300 cursor-not-allowed'
-                      : sel
-                        ? 'border-[#0D9488] bg-[#0D9488] text-white -translate-y-0.5'
-                        : 'border-[#1E293B] bg-white text-[#1E293B] hover:-translate-y-0.5'
+                      : isDraggingThis
+                        ? 'border-dashed border-[#0D9488] bg-[#CCFBF1]/30 text-[#0D9488] opacity-40 scale-95'
+                        : sel
+                          ? 'cursor-grab active:cursor-grabbing border-[#0D9488] bg-[#0D9488] text-white -translate-y-0.5'
+                          : 'cursor-grab active:cursor-grabbing border-[#1E293B] bg-white text-[#1E293B] hover:-translate-y-0.5 shadow-[2px_2px_0_0_#CBD5E1]'
                   }`}
                 >
                   {n}
@@ -1277,7 +1546,9 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
             })}
           </div>
           <p className="text-center text-xs text-slate-500">
-            Tap a number tile below, then tap a plate. Tap a filled plate to clear it.
+            {returningToRack
+              ? 'Release to return this tile to the rack.'
+              : 'Drag tiles onto plates (or tap to place). Drag between plates to swap, or drag off to return.'}
           </p>
         </div>
       );
@@ -1317,19 +1588,39 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
 
     const renderHouse = (slotIdx: number) => {
       const val = spatialSlots[slotIdx];
+      const isSource = draggingFromSlot === slotIdx;
+      const isHovered =
+        draggingSpatial &&
+        draggingFromSlot !== slotIdx &&
+        dragState?.hoveredZoneId === `spatial-slot-${slotIdx}`;
       return (
         <button
           type="button"
+          data-drop-zone={`spatial-slot-${slotIdx}`}
+          onPointerDown={(e) => {
+            if (val !== null) {
+              startPointerDrag(e, { kind: 'spatial_slot', fromIdx: slotIdx, value: val });
+            }
+          }}
           onClick={() => placeOnSlot(slotIdx)}
-          className={`h-16 rounded-xl border-2 font-mono text-xl font-bold tabular-nums flex flex-col items-center justify-center transition-all ${
-            val !== null
-              ? 'border-[#0D9488] bg-[#CCFBF1]/60 text-[#0F766E]'
-              : selectedTile !== null
-                ? 'border-dashed border-[#0D9488] bg-white'
-                : 'border-slate-400 bg-white text-slate-400'
+          className={`touch-none select-none h-16 rounded-xl border-2 font-mono text-xl font-bold tabular-nums flex flex-col items-center justify-center transition-all ${
+            isSource
+              ? 'border-dashed border-slate-300 bg-slate-50 text-slate-300 opacity-45 scale-95'
+              : isHovered
+                ? 'border-[#0D9488] bg-[#CCFBF1] text-[#0F766E] ring-2 ring-[#0D9488]/40 scale-[1.04]'
+                : val !== null
+                  ? 'cursor-grab active:cursor-grabbing border-[#0D9488] bg-[#CCFBF1]/60 text-[#0F766E] hover:bg-[#CCFBF1]/80'
+                  : draggingSpatial || selectedTile !== null
+                    ? 'border-dashed border-[#0D9488] bg-[#CCFBF1]/15 text-slate-400'
+                    : 'border-slate-400 bg-white text-slate-400'
           }`}
         >
-          {val ?? '?'}
+          <span>{val ?? '?'}</span>
+          {isHovered && (
+            <span className="text-[9px] font-sans font-semibold text-[#0F766E]">
+              {val !== null ? 'Swap' : 'Drop'}
+            </span>
+          )}
         </button>
       );
     };
@@ -1374,25 +1665,41 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
           {renderHouse(7)}
         </div>
 
-        <div className="flex flex-wrap items-center justify-center gap-2">
+        <div
+          data-drop-zone="spatial-rack"
+          className={`flex flex-wrap items-center justify-center gap-2 p-2.5 rounded-xl border-2 transition-colors ${
+            returningToRack
+              ? 'border-dashed border-[#0D9488] bg-[#CCFBF1]/20'
+              : 'border-transparent'
+          }`}
+        >
           {pool.map((n) => {
             const used = usedSet.has(n);
             const sel = selectedTile === n;
+            const isDraggingThis = draggingPoolVal === n;
             return (
               <button
                 key={n}
                 type="button"
                 disabled={used}
+                onPointerDown={(e) => {
+                  if (!used) {
+                    startPointerDrag(e, { kind: 'spatial_pool', value: n });
+                  }
+                }}
                 onClick={() => {
+                  if (shouldIgnoreClick()) return;
                   soundFx.tap();
                   setSelectedTile(sel ? null : n);
                 }}
-                className={`w-11 h-11 rounded-xl border-2 font-mono font-bold text-base ${
+                className={`touch-none select-none w-11 h-11 rounded-xl border-2 font-mono font-bold text-base transition-all ${
                   used
                     ? 'border-slate-200 bg-slate-100 text-slate-300 cursor-not-allowed'
-                    : sel
-                      ? 'border-[#0D9488] bg-[#0D9488] text-white'
-                      : 'border-[#1E293B] bg-white text-[#1E293B]'
+                    : isDraggingThis
+                      ? 'border-dashed border-[#0D9488] bg-[#CCFBF1]/30 text-[#0D9488] opacity-40 scale-95'
+                      : sel
+                        ? 'cursor-grab active:cursor-grabbing border-[#0D9488] bg-[#0D9488] text-white -translate-y-0.5'
+                        : 'cursor-grab active:cursor-grabbing border-[#1E293B] bg-white text-[#1E293B] hover:-translate-y-0.5 shadow-[2px_2px_0_0_#CBD5E1]'
                 }`}
               >
                 {n}
@@ -1400,6 +1707,11 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
             );
           })}
         </div>
+        <p className="text-center text-xs text-slate-500">
+          {returningToRack
+            ? 'Release to return this house number to the rack.'
+            : 'Drag house numbers onto the square (or tap to place). Drag between houses to swap, or drag off to return.'}
+        </p>
       </div>
     );
   };
@@ -1548,92 +1860,167 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
           </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          {buckets.map((label, idx) => {
-            const v = bucketVals[idx];
-            const odd = v % 2 === 1;
-            const pairCount = Math.floor(v / 2);
-            return (
-              <div key={label} className="sketch-card rounded-xl p-4 flex flex-col items-center gap-2.5">
-                <span className="text-sm font-semibold text-slate-800">{label}</span>
-                <span className="font-mono text-2xl font-bold tabular-nums text-[#1E293B]">{v}</span>
-                <span className={`text-[11px] font-semibold ${odd ? 'text-[#0D9488]' : 'text-[#E11D48]'}`}>
-                  {odd ? 'Odd ✓ (1 left over)' : 'Even (all in pairs)'}
-                </span>
+        {(() => {
+          const draggingBucket =
+            dragState?.payload.kind === 'bucket_unit' ? dragState.payload : null;
+          return (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {buckets.map((label, idx) => {
+                const v = bucketVals[idx];
+                const odd = v % 2 === 1;
+                const pairCount = Math.floor(v / 2);
+                const canDonatePair = v >= 3;
+                const canDonateOne = v >= 2;
+                const isSourceBucket = draggingBucket?.fromIdx === idx;
+                const isDropTarget = draggingBucket !== null && draggingBucket.fromIdx !== idx;
+                const isHoveredTarget =
+                  isDropTarget && dragState?.hoveredZoneId === `bucket-slot-${idx}`;
 
-                {/* Pictorial CPA odd/even visual: neat pairs + amber lone odd unit */}
-                <div className="w-full min-h-[44px] rounded-lg bg-slate-50 border border-slate-200 p-2 flex flex-wrap items-center justify-center gap-1.5">
-                  {Array.from({ length: pairCount }).map((_, pIdx) => (
-                    <span
-                      key={pIdx}
-                      className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded bg-white border border-slate-200"
-                      aria-hidden="true"
-                    >
-                      <span className="w-2.5 h-3 rounded-full bg-[#0D9488]/75 border border-[#1E293B]/60 inline-block" />
-                      <span className="w-2.5 h-3 rounded-full bg-[#0D9488]/75 border border-[#1E293B]/60 inline-block" />
+                return (
+                  <div
+                    key={label}
+                    data-drop-zone={`bucket-slot-${idx}`}
+                    className={`sketch-card rounded-xl p-4 flex flex-col items-center gap-2.5 transition-all ${
+                      isHoveredTarget
+                        ? 'border-[#0D9488] bg-[#CCFBF1]/30 ring-2 ring-[#0D9488]/40 scale-[1.02]'
+                        : isDropTarget
+                          ? 'border-dashed border-[#0D9488]/70 bg-[#CCFBF1]/10'
+                          : isSourceBucket
+                            ? 'opacity-90'
+                            : ''
+                    }`}
+                  >
+                    <div className="flex items-center justify-between w-full">
+                      <span className="text-sm font-semibold text-slate-800">{label}</span>
+                      {isHoveredTarget && draggingBucket && (
+                        <span className="text-[11px] font-mono font-bold text-[#0F766E]">
+                          Drop +{draggingBucket.amount}
+                        </span>
+                      )}
+                    </div>
+                    <span className="font-mono text-2xl font-bold tabular-nums text-[#1E293B]">{v}</span>
+                    <span className={`text-[11px] font-semibold ${odd ? 'text-[#0D9488]' : 'text-[#E11D48]'}`}>
+                      {odd ? 'Odd ✓ (1 left over)' : 'Even (all in pairs)'}
                     </span>
-                  ))}
-                  {odd && (
-                    <span
-                      className="inline-flex items-center px-1.5 py-0.5 rounded bg-[#FEF3C7] border border-[#D97706]"
-                      title="Lone odd piece"
-                      aria-hidden="true"
-                    >
-                      <span className="w-2.5 h-3 rounded-full bg-[#F59E0B] border border-[#92400E] inline-block" />
-                    </span>
-                  )}
-                </div>
 
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      soundFx.tap();
-                      markBoardMove();
-                      setBucketVals((prev) => prev.map((x, i) => (i === idx ? Math.max(1, x - 2) : x)));
-                    }}
-                    className="tactile-btn min-h-[44px] min-w-[44px] px-2 text-xs font-bold rounded-xl border border-slate-300 bg-white font-mono hover:bg-slate-100"
-                  >
-                    −2
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      soundFx.tap();
-                      markBoardMove();
-                      setBucketVals((prev) => prev.map((x, i) => (i === idx ? Math.max(1, x - 1) : x)));
-                    }}
-                    className="tactile-btn min-h-[44px] min-w-[44px] px-2 text-xs font-bold rounded-xl border border-slate-300 bg-white font-mono hover:bg-slate-100"
-                  >
-                    −1
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      soundFx.tap();
-                      markBoardMove();
-                      setBucketVals((prev) => prev.map((x, i) => (i === idx ? Math.min(total - 2, x + 1) : x)));
-                    }}
-                    className="tactile-btn min-h-[44px] min-w-[44px] px-2 text-xs font-bold rounded-xl border border-slate-300 bg-white font-mono hover:bg-slate-100"
-                  >
-                    +1
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      soundFx.tap();
-                      markBoardMove();
-                      setBucketVals((prev) => prev.map((x, i) => (i === idx ? Math.min(total - 2, x + 2) : x)));
-                    }}
-                    className="tactile-btn min-h-[44px] min-w-[44px] px-2 text-xs font-bold rounded-xl border border-slate-300 bg-white font-mono hover:bg-slate-100"
-                  >
-                    +2
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
+                    {/* Pictorial CPA odd/even visual: draggable pairs (2) + draggable lone odd unit (1) */}
+                    <div className="w-full min-h-[52px] rounded-lg bg-slate-50 border border-slate-200 p-2 flex flex-wrap items-center justify-center gap-1.5">
+                      {Array.from({ length: pairCount }).map((_, pIdx) => {
+                        const dragAmt: 1 | 2 = canDonatePair ? 2 : 1;
+                        return (
+                          <span
+                            key={pIdx}
+                            onPointerDown={(e) => {
+                              if (canDonateOne) {
+                                startPointerDrag(e, {
+                                  kind: 'bucket_unit',
+                                  fromIdx: idx,
+                                  amount: dragAmt,
+                                  itemLabel,
+                                });
+                              }
+                            }}
+                            title={
+                              canDonatePair
+                                ? 'Drag this pair (2) onto another card to share'
+                                : canDonateOne
+                                  ? 'Drag 1 onto another card to share'
+                                  : 'Keep at least 1 here'
+                            }
+                            className={`touch-none select-none inline-flex items-center gap-0.5 px-1.5 py-1 rounded-md bg-white border transition-all ${
+                              canDonateOne
+                                ? 'cursor-grab active:cursor-grabbing border-slate-300 hover:border-[#0D9488] hover:bg-[#CCFBF1]/30'
+                                : 'border-slate-200'
+                            }`}
+                          >
+                            <span className="w-2.5 h-3 rounded-full bg-[#0D9488]/75 border border-[#1E293B]/60 inline-block" />
+                            <span className="w-2.5 h-3 rounded-full bg-[#0D9488]/75 border border-[#1E293B]/60 inline-block" />
+                          </span>
+                        );
+                      })}
+                      {odd && (
+                        <span
+                          onPointerDown={(e) => {
+                            if (canDonateOne) {
+                              startPointerDrag(e, {
+                                kind: 'bucket_unit',
+                                fromIdx: idx,
+                                amount: 1,
+                                itemLabel,
+                              });
+                            }
+                          }}
+                          title={
+                            canDonateOne
+                              ? 'Drag this single piece (1) onto another card'
+                              : 'Keep at least 1 here'
+                          }
+                          className={`touch-none select-none inline-flex items-center px-2 py-1 rounded-md bg-[#FEF3C7] border border-[#D97706] transition-all ${
+                            canDonateOne
+                              ? 'cursor-grab active:cursor-grabbing hover:ring-2 hover:ring-[#D97706]/35'
+                              : 'opacity-90'
+                          }`}
+                        >
+                          <span className="w-2.5 h-3 rounded-full bg-[#F59E0B] border border-[#92400E] inline-block" />
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundFx.tap();
+                          markBoardMove();
+                          setBucketVals((prev) => prev.map((x, i) => (i === idx ? Math.max(1, x - 2) : x)));
+                        }}
+                        className="tactile-btn min-h-[44px] min-w-[44px] px-2 text-xs font-bold rounded-xl border border-slate-300 bg-white font-mono hover:bg-slate-100"
+                      >
+                        −2
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundFx.tap();
+                          markBoardMove();
+                          setBucketVals((prev) => prev.map((x, i) => (i === idx ? Math.max(1, x - 1) : x)));
+                        }}
+                        className="tactile-btn min-h-[44px] min-w-[44px] px-2 text-xs font-bold rounded-xl border border-slate-300 bg-white font-mono hover:bg-slate-100"
+                      >
+                        −1
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundFx.tap();
+                          markBoardMove();
+                          setBucketVals((prev) => prev.map((x, i) => (i === idx ? Math.min(total - 2, x + 1) : x)));
+                        }}
+                        className="tactile-btn min-h-[44px] min-w-[44px] px-2 text-xs font-bold rounded-xl border border-slate-300 bg-white font-mono hover:bg-slate-100"
+                      >
+                        +1
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundFx.tap();
+                          markBoardMove();
+                          setBucketVals((prev) => prev.map((x, i) => (i === idx ? Math.min(total - 2, x + 2) : x)));
+                        }}
+                        className="tactile-btn min-h-[44px] min-w-[44px] px-2 text-xs font-bold rounded-xl border border-slate-300 bg-white font-mono hover:bg-slate-100"
+                      >
+                        +2
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })()}
+        <p className="text-center text-xs text-slate-500">
+          Drag a pair (2) or single piece (1) from one card onto another to share {itemLabel} — or use the −/+ buttons.
+        </p>
       </div>
     );
   };
@@ -1922,6 +2309,7 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
   };
 
   const resetBoard = () => {
+    cancelDrag();
     soundFx.erase();
     setPickedNums([]);
     setCoinTray([]);
@@ -1929,6 +2317,7 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
     setRailCoins([1, 10, 5, 20, 2]);
     setSelectedRailIdx(null);
     setSymSquares(['red', 'blue', 'green', 'red', 'blue', 'green']);
+    setSelectedSymIdx(null);
     setCountA(Number((puzzle.config.itemA as { min?: number } | undefined)?.min ?? 1));
     setCountB(Number((puzzle.config.itemB as { min?: number } | undefined)?.min ?? 1));
     setSpatialSlots(
@@ -1943,6 +2332,101 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
     setDetUnits(5);
     setFeedback(null);
     setMood('idle');
+  };
+
+  const renderDragGhost = () => {
+    if (!dragState) return null;
+    const { payload, x, y, hoveredZoneId } = dragState;
+
+    let content: React.ReactNode = null;
+    switch (payload.kind) {
+      case 'spatial_pool':
+      case 'spatial_slot':
+        content = (
+          <div className="w-14 h-14 rounded-xl border-2 border-[#0D9488] bg-white text-[#0F766E] font-mono text-2xl font-bold flex items-center justify-center shadow-[0_12px_24px_-6px_rgba(30,41,59,0.28)]">
+            {payload.value}
+          </div>
+        );
+        break;
+      case 'rail_coin':
+        content = (
+          <div className="rounded-full drop-shadow-[0_10px_14px_rgba(30,41,59,0.28)]">
+            <UkCoinSketch pence={payload.value} size={58} selected />
+          </div>
+        );
+        break;
+      case 'shop_shelf':
+      case 'shop_tray': {
+        const removing = payload.kind === 'shop_tray' && hoveredZoneId !== 'shop-tray';
+        content = (
+          <div className="flex flex-col items-center gap-1">
+            {payload.isStamps ? (
+              <span
+                className={`inline-flex items-center justify-center w-14 h-14 rounded-lg border-2 border-dashed font-mono font-bold text-base text-[#1E293B] shadow-[0_12px_24px_-6px_rgba(30,41,59,0.28)] ${
+                  removing
+                    ? 'border-[#E11D48] bg-[#FEE2E2]'
+                    : 'border-[#0D9488] bg-[#FEF3C7]'
+                }`}
+              >
+                {payload.value}p
+              </span>
+            ) : (
+              <div className="rounded-full drop-shadow-[0_10px_14px_rgba(30,41,59,0.28)]">
+                <UkCoinSketch pence={payload.value} size={52} selected={!removing} />
+              </div>
+            )}
+            {removing && (
+              <span className="px-2 py-0.5 rounded bg-[#1E293B] text-white text-[10px] font-semibold">
+                Release to remove
+              </span>
+            )}
+          </div>
+        );
+        break;
+      }
+      case 'sym_tile': {
+        const st = SYM_STYLE_MAP[payload.color];
+        content = (
+          <div
+            className="w-16 h-16 rounded-xl border-2 font-mono font-bold text-xl flex items-center justify-center shadow-[0_14px_26px_-6px_rgba(30,41,59,0.3)]"
+            style={{ backgroundColor: st.bg, borderColor: st.border, color: st.text }}
+          >
+            {st.letter}
+          </div>
+        );
+        break;
+      }
+      case 'bucket_unit':
+        content = (
+          <div className="px-3 py-2 rounded-xl border-2 border-[#0D9488] bg-white shadow-[0_12px_24px_-6px_rgba(30,41,59,0.28)] flex items-center gap-1.5">
+            {payload.amount === 2 ? (
+              <>
+                <span className="w-3 h-3.5 rounded-full bg-[#0D9488]/80 border border-[#1E293B]/60 inline-block" />
+                <span className="w-3 h-3.5 rounded-full bg-[#0D9488]/80 border border-[#1E293B]/60 inline-block" />
+                <span className="font-mono text-xs font-bold text-[#0F766E] ml-0.5">2</span>
+              </>
+            ) : (
+              <>
+                <span className="w-3 h-3.5 rounded-full bg-[#F59E0B] border border-[#92400E] inline-block" />
+                <span className="font-mono text-xs font-bold text-[#92400E] ml-0.5">1</span>
+              </>
+            )}
+          </div>
+        );
+        break;
+    }
+
+    return (
+      <div
+        data-drag-ghost="true"
+        className="fixed top-0 left-0 z-50 pointer-events-none select-none will-change-transform"
+        style={{
+          transform: `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%) scale(1.06)`,
+        }}
+      >
+        {content}
+      </div>
+    );
   };
 
   const progressRatio = Math.min(100, Math.round((solvedWays.length / Math.max(1, puzzle.targetWaysCount)) * 100));
@@ -2383,6 +2867,7 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
           )}
         </section>
       )}
+      {renderDragGhost()}
     </div>
   );
 };
