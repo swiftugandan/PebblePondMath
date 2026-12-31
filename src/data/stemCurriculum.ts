@@ -526,7 +526,7 @@ export const STEM_PUZZLES: StemPuzzle[] = [
     whatIfAnswer: '2p (or 5p if written backwards): 2p, 5p, 1p, 2p, 1p, 5p.',
     whatIfCheck: {
       type: 'choice',
-      options: ['1p', '2p or 5p', 'Only 1p'],
+      options: ['Only 1p', 'Only 2p', '2p or 5p'],
       acceptedAnswers: ['2p or 5p', '2p', '5p'],
       nudge: 'Place the two 5p coins first with 3 gaps between them — notice they must sit at Slots (1, 5) or Slots (2, 6)!',
     },
@@ -563,7 +563,7 @@ export const STEM_PUZZLES: StemPuzzle[] = [
       'Recognise odd and even numbers and halves/doubles.',
     ],
     officialSolution: 'Case 1: 48. Case 2: 63.',
-    whatIfPrompt: 'A mystery 2-digit number is even, under 40, and its digits add up to 9. Which number is it?',
+    whatIfPrompt: 'Which of these 2-digit numbers is even, under 40, and has digits that add up to 9?',
     whatIfAnswer: '36 (under 40 with digit sum 9 gives 18, 27, 36; 18 and 36 are both even!).',
     whatIfCheck: {
       type: 'choice',
@@ -992,7 +992,7 @@ export const STEM_PUZZLES: StemPuzzle[] = [
     officialSolution:
       'Example solution (clockwise from top-left): 8, 1, 6, 2, 7, 5, 3, 4 (corners 8, 6, 7, 3 sum to 24; every side sums to 15!).',
     whatIfPrompt: 'If you wanted every side of Albert Square to add up to 12 instead of 15, what would the 4 corners have to add up to?',
-    whatIfAnswer: '12 (four sides of 12 make 48, and 48 − 36 = 12, such as corners 1, 2, 4, and 5).',
+    whatIfAnswer: '12 (four sides of 12 make 48, and 48 − 36 = 12 — using corners 1, 2, 3, and 6, clockwise: 1, 8, 3, 7, 2, 4, 6, 5).',
     whatIfCheck: {
       type: 'number',
       acceptedAnswers: ['12'],
@@ -1017,7 +1017,7 @@ export const FULL_DFEE_CATALOG: CatalogIndexEntry[] = [
   { number: 5, title: 'Bean-bag buckets', yearBand: 'y1_2', strand: 'number', offlinePrompt: 'Throw 3 bean-bags into buckets 1–4. Find highest score and ways to score 6 or 9.', quickAnswer: 'Max 12; score 6: (1,1,4),(1,2,3),(2,2,2).' },
   { number: 6, title: 'Crossword', yearBand: 'y1_2', strand: 'number', offlinePrompt: 'Solve arithmetic clues (e.g. 7-5, 2+5-1, 11-4+3) in a number crossword.', quickAnswer: 'Uses mental addition & subtraction to 10.' },
   { number: 7, title: 'Gold bars', yearBand: 'y1_2', strand: 'logic', offlinePrompt: 'Pirate Pete levels uneven piles of gold bars in just two moves.', quickAnswer: 'Move bars from tallest piles directly to shortest piles.' },
-  { number: 8, title: 'Ride at the fair', yearBand: 'y1_2', strand: 'money', offlinePrompt: 'Which amounts under 20p CANNOT be paid with exactly 3 coins?', quickAnswer: '1p, 2p, 18p, 19p cannot be made with 3 UK coins.' },
+  { number: 8, title: 'Ride at the fair', yearBand: 'y1_2', strand: 'money', offlinePrompt: 'Which amounts under 20p CANNOT be paid with exactly 3 coins?', quickAnswer: '1p, 2p, 10p, 18p, and 19p cannot be made with 3 UK coins.' },
   { number: 9, title: 'Card totals', yearBand: 'y1_2', strand: 'number', offlinePrompt: 'Use four given number cards to make every total from 9 to 15.', quickAnswer: 'Systematic combinations of 2, 3, or 4 cards.' },
   { number: 10, title: "Birds' eggs", yearBand: 'y1_2', strand: 'number', interactivePuzzleId: 'p10_birds_eggs', offlinePrompt: 'Three birds laid 19 eggs total, each an odd number.', quickAnswer: '10 unordered ways (e.g. 1,3,15; 3,7,9; 5,7,7).' },
   { number: 11, title: 'Number lines', yearBand: 'y1_2', strand: 'number', offlinePrompt: 'Arrange numbers on intersecting lines so every line totals 20.', quickAnswer: 'Place shared pivot number first.' },
@@ -1083,7 +1083,7 @@ export const FULL_DFEE_CATALOG: CatalogIndexEntry[] = [
   { number: 67, title: "Franco's café", yearBand: 'y5_6', strand: 'money', offlinePrompt: 'Deduce curry, tea, and pudding prices from meal totals.', quickAnswer: 'Compare pairs of orders to isolate each item.' },
   { number: 68, title: 'Albert Square', yearBand: 'y5_6', strand: 'shape', interactivePuzzleId: 'p68_albert_square', offlinePrompt: '36 people in 8 houses around a square, each side of 3 = 15.', quickAnswer: 'Corners sum to 24 (e.g. 8,1,6,2,7,5,3,4).' },
   { number: 69, title: 'Coins on the table', yearBand: 'y5_6', strand: 'logic', offlinePrompt: 'Half of Anna’s 10p coins were tails; flip 2 and 2/3 are heads.', quickAnswer: '12 coins on the table.' },
-  { number: 70, title: 'A bit fishy', yearBand: 'y5_6', strand: 'money', offlinePrompt: 'Goldfish £1.80 & Angelfish £1.40 — spend £20 exactly.', quickAnswer: '10 Angelfish + 3 Goldfish? Check: 5×1.80 (£9) + ... -> 10×1.40 (£14) no; 6×1.80 + ... -> 10×1.80 + ... -> 8×1.80 (£14.40) + 4×1.40 (£5.60) = £20!' },
+  { number: 70, title: 'A bit fishy', yearBand: 'y5_6', strand: 'money', offlinePrompt: 'Goldfish £1.80 & Angelfish £1.40 — spend £20 exactly.', quickAnswer: '8 Goldfish (£14.40) + 4 Angelfish (£5.60) = £20; or 1 Goldfish (£1.80) + 13 Angelfish (£18.20) = £20.' },
   { number: 71, title: 'Pet shop', yearBand: 'y5_6', strand: 'money', offlinePrompt: 'Dog & cat bought for £60 each; +20% profit & -20% loss.', quickAnswer: '£0 profit/loss overall (+£12 and -£12 cancel).' },
   { number: 72, title: 'Shape puzzle', yearBand: 'y5_6', strand: 'number', offlinePrompt: 'Each shape stands for a number in a 4×4 row/column total grid.', quickAnswer: 'Solve a row with 4 identical shapes first.' },
   { number: 73, title: 'Eggs', yearBand: 'y5_6', strand: 'money', offlinePrompt: 'Spend £10 on 100 eggs at 50p, 10p, and 5p.', quickAnswer: '10 large (500p), 10 medium (100p), 80 small (400p).' },

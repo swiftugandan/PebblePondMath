@@ -247,8 +247,8 @@ export const ParentSpace: React.FC<ParentSpaceProps> = ({
   if (!unlocked) {
     return (
       <div className="max-w-md mx-auto py-8">
-        <div className="sketch-card-ink rounded-2xl p-6 sm:p-8 text-center space-y-6">
-          <div className="w-12 h-12 rounded-xl bg-[#EEF3F6] border border-slate-300 flex items-center justify-center mx-auto">
+        <div className="sketch-card-ink rounded-3xl p-6 sm:p-8 text-center space-y-6">
+          <div className="w-12 h-12 rounded-xl bg-[#F3F2EE] border border-slate-200 flex items-center justify-center mx-auto">
             <Lock className="w-6 h-6 text-[#1E293B]" />
           </div>
           <div className="space-y-1.5">
@@ -303,9 +303,9 @@ export const ParentSpace: React.FC<ParentSpaceProps> = ({
           <button
             type="button"
             onClick={onExitParent}
-            className="text-xs font-semibold text-slate-500 hover:text-slate-800"
+            className="min-h-[40px] px-3 text-xs font-semibold text-slate-500 hover:text-slate-800"
           >
-            Return to Kid Sketchbook
+            Back to Home
           </button>
         </div>
       </div>
@@ -392,7 +392,7 @@ export const ParentSpace: React.FC<ParentSpaceProps> = ({
 
       {/* Segmented Parent Navigation */}
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-[#EEF3F6] rounded-xl border border-slate-200">
+        <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-[#F3F2EE] rounded-xl border border-slate-200">
           {(
             [
               { id: 'mastery', label: 'Mastery & Readiness', icon: CheckCircle2 },
@@ -487,7 +487,7 @@ export const ParentSpace: React.FC<ParentSpaceProps> = ({
               {strandStats.map((st) => (
                 <div
                   key={st.strand}
-                  className="rounded-xl border border-slate-200 bg-[#F7F9FB] p-4 space-y-3"
+                  className="rounded-xl border border-slate-200 bg-[#FAF9F6] p-4 space-y-3"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
@@ -546,7 +546,7 @@ export const ParentSpace: React.FC<ParentSpaceProps> = ({
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 {/* 1. Clue Independence */}
-                <div className="rounded-xl border border-slate-200 bg-[#F7F9FB] p-4 space-y-2.5">
+                <div className="rounded-xl border border-slate-200 bg-[#FAF9F6] p-4 space-y-2.5">
                   <div className="text-xs font-bold text-[#1E293B]">Problem-Solving Independence</div>
                   {pedagogyInsights.totalSolved === 0 ? (
                     <p className="text-xs text-slate-500 leading-relaxed">
@@ -577,7 +577,7 @@ export const ParentSpace: React.FC<ParentSpaceProps> = ({
                 </div>
 
                 {/* 2. Strategy Reflections */}
-                <div className="rounded-xl border border-slate-200 bg-[#F7F9FB] p-4 space-y-2.5">
+                <div className="rounded-xl border border-slate-200 bg-[#FAF9F6] p-4 space-y-2.5">
                   <div className="text-xs font-bold text-[#1E293B]">Favourite Strategies</div>
                   {pedagogyInsights.totalReflections === 0 ? (
                     <p className="text-xs text-slate-500 leading-relaxed">
@@ -603,7 +603,7 @@ export const ParentSpace: React.FC<ParentSpaceProps> = ({
                 </div>
 
                 {/* 3. Recurring Fix-It Focus */}
-                <div className="rounded-xl border border-slate-200 bg-[#F7F9FB] p-4 space-y-2.5">
+                <div className="rounded-xl border border-slate-200 bg-[#FAF9F6] p-4 space-y-2.5">
                   <div className="text-xs font-bold text-[#1E293B]">Next Focus Area</div>
                   {pedagogyInsights.topFixStrand && pedagogyInsights.fixFocusPuzzle ? (
                     <div className="space-y-2">
@@ -914,7 +914,7 @@ export const ParentSpace: React.FC<ParentSpaceProps> = ({
             </div>
           ) : (
             <div className="sketch-card rounded-2xl overflow-hidden">
-              <div className="p-4 bg-[#EEF3F6] border-b border-slate-200 text-xs text-slate-600">
+              <div className="p-4 bg-[#F3F2EE] border-b border-slate-200 text-xs text-slate-600">
                 Complete 83-challenge index from DfEE 0083/2000 (
                 <em>Mathematical Challenges for Able Pupils in Key Stages 1 and 2</em>). Click{' '}
                 <strong className="text-slate-800">Open Live</strong> on any of the 20 interactive
@@ -1112,9 +1112,9 @@ export const ParentSpace: React.FC<ParentSpaceProps> = ({
 
             <div className="flex items-center justify-between pt-3 border-t border-slate-200">
               <div>
-                <div className="text-sm font-semibold text-[#1E293B]">Goofy Arcade Rewards</div>
+                <div className="text-sm font-semibold text-[#1E293B]">Stick-Figure Games</div>
                 <div className="text-xs text-slate-500">
-                  Allow spending earned Game Tokens on bonus doodle runs.
+                  Allow playing the 3 stick-figure maths games in the Games tab.
                 </div>
               </div>
               <button
@@ -1125,10 +1125,10 @@ export const ParentSpace: React.FC<ParentSpaceProps> = ({
                     arcadeEnabled: !inspectedChild.arcadeEnabled,
                   });
                   flashSaved(
-                    inspectedChild.arcadeEnabled ? 'Goofy Arcade paused.' : 'Goofy Arcade enabled.',
+                    inspectedChild.arcadeEnabled ? 'Games paused for this child.' : 'Games enabled for this child.',
                   );
                 }}
-                className={`px-4 py-1.5 rounded-lg text-xs font-semibold ${
+                className={`min-h-[40px] px-4 py-1.5 rounded-xl text-xs font-semibold ${
                   inspectedChild.arcadeEnabled
                     ? 'bg-[#0D9488] text-white'
                     : 'bg-slate-200 text-slate-700'

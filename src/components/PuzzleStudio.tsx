@@ -209,9 +209,10 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
     const accepted = puzzle.whatIfCheck.acceptedAnswers.map((a) =>
       a.trim().toLowerCase().replace(/\s+/g, ''),
     );
-    const cleanNoUnit = clean.replace(/p$|cm$|kg$/i, '');
+    const unitPattern = /(p|cm|kg|eggs?|nuts?|breadcrumbs?|crumbs?)$/i;
+    const cleanNoUnit = clean.replace(unitPattern, '');
     const isMatch = accepted.some(
-      (acc) => clean === acc || (cleanNoUnit.length > 0 && cleanNoUnit === acc.replace(/p$|cm$|kg$/i, '')),
+      (acc) => clean === acc || (cleanNoUnit.length > 0 && cleanNoUnit === acc.replace(unitPattern, '')),
     );
     if (isMatch) {
       setWhatIfStatus('solved');
@@ -278,7 +279,7 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
 
     return (
       <div className="space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-3 bg-[#EEF3F6] px-4 py-3 rounded-xl border border-slate-200">
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-[#F3F2EE] px-4 py-3 rounded-xl border border-slate-200">
           <div className="text-sm text-slate-700">
             Total:{' '}
             <span className="font-mono font-bold text-lg text-[#0D9488] tabular-nums">{sum}</span>
@@ -455,7 +456,7 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
 
       return (
         <div className="space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3 bg-[#EEF3F6] px-4 py-3 rounded-xl border border-slate-200">
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-[#F3F2EE] px-4 py-3 rounded-xl border border-slate-200">
             <div className="text-sm text-slate-700">
               Total in bags:{' '}
               <span
@@ -598,7 +599,7 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
 
     return (
       <div className="space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3 bg-[#EEF3F6] px-4 py-3 rounded-xl border border-slate-200">
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-[#F3F2EE] px-4 py-3 rounded-xl border border-slate-200">
           <div className="text-sm text-slate-700 flex flex-wrap items-center gap-3">
             <span>
               Total:{' '}
@@ -751,7 +752,7 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
           })}
         </div>
 
-        <div className="space-y-2.5 bg-[#EEF3F6] p-4 rounded-xl border border-slate-200 text-sm">
+        <div className="space-y-2.5 bg-[#F3F2EE] p-4 rounded-xl border border-slate-200 text-sm">
           <div className="flex items-center justify-between">
             <span className="text-slate-700">1. First three coins total 27p</span>
             <span
@@ -847,7 +848,7 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
 
     return (
       <div className="space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-3 bg-[#EEF3F6] px-4 py-3 rounded-xl border border-slate-200 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-[#F3F2EE] px-4 py-3 rounded-xl border border-slate-200 text-sm">
           <div className="flex items-center gap-3 font-mono text-xs tabular-nums">
             <span className={counts.red === 2 ? 'text-[#0D9488] font-bold' : 'text-slate-600'}>
               Red: {counts.red}/2
@@ -1041,7 +1042,7 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
 
     return (
       <div className="space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3 bg-[#EEF3F6] px-4 py-3 rounded-xl border border-slate-200">
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-[#F3F2EE] px-4 py-3 rounded-xl border border-slate-200">
           <div className="font-mono text-sm text-slate-700 tabular-nums">
             ({countA} × {itemA.value}) + ({countB} × {itemB.value}) ={' '}
             <span
@@ -1207,7 +1208,7 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
 
       return (
         <div className="space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3 bg-[#EEF3F6] px-4 py-3 rounded-xl border border-slate-200">
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-[#F3F2EE] px-4 py-3 rounded-xl border border-slate-200">
             <div className="flex items-center gap-2">
               {targetSums.map((t, idx) => (
                 <button
@@ -1335,7 +1336,7 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
 
     return (
       <div className="space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3 bg-[#EEF3F6] px-4 py-3 rounded-xl border border-slate-200 text-xs font-mono tabular-nums">
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-[#F3F2EE] px-4 py-3 rounded-xl border border-slate-200 text-xs font-mono tabular-nums">
           <div className="flex flex-wrap gap-3">
             <span className={topSum === targetSide ? 'text-[#0D9488] font-bold' : 'text-slate-600'}>
               Top: {topSum}/15
@@ -1364,7 +1365,7 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
           {renderHouse(1)}
           {renderHouse(2)}
           {renderHouse(3)}
-          <div className="h-16 rounded-xl bg-[#EEF3F6] border border-dashed border-slate-300 flex items-center justify-center text-[11px] font-semibold text-slate-500">
+          <div className="h-16 rounded-xl bg-[#F3F2EE] border border-dashed border-slate-300 flex items-center justify-center text-[11px] font-semibold text-slate-500">
             Square Park
           </div>
           {renderHouse(4)}
@@ -1462,7 +1463,7 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
             ))}
           </div>
 
-          <div className="space-y-2.5 bg-[#EEF3F6] p-4 rounded-xl border border-slate-200">
+          <div className="space-y-2.5 bg-[#F3F2EE] p-4 rounded-xl border border-slate-200">
             {pairs.map((p) => {
               const actual = bucketVals[p.a] + bucketVals[p.b];
               const ok = actual === p.target;
@@ -1487,7 +1488,7 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
             <button
               type="button"
               onClick={checkCats}
-              className="px-5 py-2 text-sm font-semibold text-white bg-[#0D9488] rounded-lg hover:bg-[#0F766E]"
+              className="tactile-btn min-h-[44px] px-5 text-sm font-semibold text-white bg-[#0D9488] rounded-xl hover:bg-[#0F766E]"
             >
               Check Scales
             </button>
@@ -1531,7 +1532,7 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
 
     return (
       <div className="space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3 bg-[#EEF3F6] px-4 py-3 rounded-xl border border-slate-200 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-[#F3F2EE] px-4 py-3 rounded-xl border border-slate-200 text-sm">
           <div className="font-mono tabular-nums">
             Total:{' '}
             <span className={`font-bold text-lg ${sum === total ? 'text-[#0D9488]' : 'text-[#1E293B]'}`}>
@@ -1591,7 +1592,7 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
                       markBoardMove();
                       setBucketVals((prev) => prev.map((x, i) => (i === idx ? Math.max(1, x - 2) : x)));
                     }}
-                    className="px-2 py-1.5 text-xs rounded border border-slate-300 bg-white font-mono hover:bg-slate-100"
+                    className="tactile-btn min-h-[44px] min-w-[44px] px-2 text-xs font-bold rounded-xl border border-slate-300 bg-white font-mono hover:bg-slate-100"
                   >
                     −2
                   </button>
@@ -1602,7 +1603,7 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
                       markBoardMove();
                       setBucketVals((prev) => prev.map((x, i) => (i === idx ? Math.max(1, x - 1) : x)));
                     }}
-                    className="px-2 py-1.5 text-xs rounded border border-slate-300 bg-white font-mono hover:bg-slate-100"
+                    className="tactile-btn min-h-[44px] min-w-[44px] px-2 text-xs font-bold rounded-xl border border-slate-300 bg-white font-mono hover:bg-slate-100"
                   >
                     −1
                   </button>
@@ -1613,7 +1614,7 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
                       markBoardMove();
                       setBucketVals((prev) => prev.map((x, i) => (i === idx ? Math.min(total - 2, x + 1) : x)));
                     }}
-                    className="px-2 py-1.5 text-xs rounded border border-slate-300 bg-white font-mono hover:bg-slate-100"
+                    className="tactile-btn min-h-[44px] min-w-[44px] px-2 text-xs font-bold rounded-xl border border-slate-300 bg-white font-mono hover:bg-slate-100"
                   >
                     +1
                   </button>
@@ -1624,7 +1625,7 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
                       markBoardMove();
                       setBucketVals((prev) => prev.map((x, i) => (i === idx ? Math.min(total - 2, x + 2) : x)));
                     }}
-                    className="px-2 py-1.5 text-xs rounded border border-slate-300 bg-white font-mono hover:bg-slate-100"
+                    className="tactile-btn min-h-[44px] min-w-[44px] px-2 text-xs font-bold rounded-xl border border-slate-300 bg-white font-mono hover:bg-slate-100"
                   >
                     +2
                   </button>
@@ -1678,7 +1679,7 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
 
       return (
         <div className="space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 bg-[#EEF3F6] px-4 py-3 rounded-xl border border-slate-200">
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-[#F3F2EE] px-4 py-3 rounded-xl border border-slate-200">
             <div className="flex items-center gap-2">
               {cases.map((c, idx) => (
                 <button
@@ -1718,7 +1719,7 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
                     markBoardMove();
                     setVal((v) => (v >= max ? min : v + 1));
                   }}
-                  className="w-full py-1 rounded bg-slate-100 hover:bg-slate-200 font-bold text-slate-700"
+                  className="tactile-btn w-full min-h-[44px] rounded-xl bg-[#F3F2EE] hover:bg-slate-200 font-bold text-slate-700"
                 >
                   ▲
                 </button>
@@ -1730,7 +1731,7 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
                     markBoardMove();
                     setVal((v) => (v <= min ? max : v - 1));
                   }}
-                  className="w-full py-1 rounded bg-slate-100 hover:bg-slate-200 font-bold text-slate-700"
+                  className="tactile-btn w-full min-h-[44px] rounded-xl bg-[#F3F2EE] hover:bg-slate-200 font-bold text-slate-700"
                 >
                   ▼
                 </button>
@@ -1738,7 +1739,7 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
             ))}
           </div>
 
-          <div className="space-y-2 bg-[#EEF3F6] p-4 rounded-xl border border-slate-200">
+          <div className="space-y-2 bg-[#F3F2EE] p-4 rounded-xl border border-slate-200">
             <p className="text-xs font-semibold text-slate-500 mb-1">{activeCase.title}</p>
             {activeCase.clues.map((clue) => {
               const pass = evalClue(clue.test);
@@ -1788,7 +1789,7 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
 
     return (
       <div className="space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3 bg-[#EEF3F6] px-4 py-3 rounded-xl border border-slate-200">
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-[#F3F2EE] px-4 py-3 rounded-xl border border-slate-200">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -1938,6 +1939,8 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
     setSelectedTile(null);
     setBucketVals(puzzle.config.mode === 'cats' ? [3, 4, 5] : [1, 3, 5]);
     setRemVal(Number(puzzle.config.start ?? 15));
+    setDetTens(3);
+    setDetUnits(5);
     setFeedback(null);
     setMood('idle');
   };

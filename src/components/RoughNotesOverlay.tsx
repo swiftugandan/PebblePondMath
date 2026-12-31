@@ -95,38 +95,38 @@ export const RoughNotesOverlay: React.FC<RoughNotesOverlayProps> = ({ open, onCl
   };
 
   return (
-    <div className="absolute inset-0 z-20 rounded-xl bg-white/60 backdrop-blur-[1px] border-2 border-dashed border-[#0D9488] flex flex-col">
-      <div className="flex items-center justify-between gap-3 px-4 py-2.5 bg-white/95 border-b border-slate-200 rounded-t-xl">
+    <div className="absolute inset-0 z-20 rounded-3xl bg-white/70 backdrop-blur-[1px] border-2 border-dashed border-[#0D9488] flex flex-col">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 bg-white/95 border-b border-slate-200 rounded-t-3xl">
         <div className="flex items-center gap-2">
-          <span className="text-xs font-semibold text-slate-800 whitespace-nowrap">Rough Notes</span>
-          <span className="text-xs text-slate-400 hidden sm:inline">Jot down sums, tallies, or quick sketches</span>
+          <span className="text-sm font-bold text-slate-800 whitespace-nowrap">Draw</span>
+          <span className="text-xs text-slate-400 hidden sm:inline">Sketch sums, tallies, or ideas</span>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => setTool('pencil')}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+            className={`tactile-btn min-h-[40px] inline-flex items-center gap-1.5 px-3 rounded-xl text-xs font-semibold whitespace-nowrap ${
               tool === 'pencil'
                 ? 'bg-[#1E293B] text-white'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                : 'bg-[#F3F2EE] text-slate-700 hover:bg-slate-200'
             }`}
           >
             <Pencil className="w-3.5 h-3.5" />
-            Pencil
+            <span>Pencil</span>
           </button>
           <button
             type="button"
             onClick={() => setTool('eraser')}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+            className={`tactile-btn min-h-[40px] inline-flex items-center gap-1.5 px-3 rounded-xl text-xs font-semibold whitespace-nowrap ${
               tool === 'eraser'
                 ? 'bg-[#E11D48] text-white'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                : 'bg-[#F3F2EE] text-slate-700 hover:bg-slate-200'
             }`}
           >
             <Eraser className="w-3.5 h-3.5" />
-            Pink Eraser
+            <span>Eraser</span>
           </button>
-          <div className="hidden sm:flex items-center gap-1 px-1.5 border-l border-slate-200">
+          <div className="hidden sm:flex items-center gap-1.5 px-2 border-l border-slate-200">
             {(['#1E293B', '#0D9488', '#D97706'] as const).map((color) => (
               <button
                 key={color}
@@ -136,7 +136,7 @@ export const RoughNotesOverlay: React.FC<RoughNotesOverlayProps> = ({ open, onCl
                   setTool('pencil');
                   setInkColor(color);
                 }}
-                className={`w-5 h-5 rounded-full border-2 transition-transform ${
+                className={`w-7 h-7 rounded-full border-2 transition-transform ${
                   inkColor === color && tool === 'pencil' ? 'scale-110 border-slate-900' : 'border-white'
                 }`}
                 style={{ backgroundColor: color }}
@@ -146,18 +146,18 @@ export const RoughNotesOverlay: React.FC<RoughNotesOverlayProps> = ({ open, onCl
           <button
             type="button"
             onClick={handleClear}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100 whitespace-nowrap"
+            className="tactile-btn min-h-[40px] inline-flex items-center gap-1 px-3 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-100 whitespace-nowrap"
           >
             <Trash2 className="w-3.5 h-3.5" />
-            Clear
+            <span>Clear</span>
           </button>
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[#0D9488] text-white hover:bg-[#0F766E] whitespace-nowrap"
+            className="tactile-btn min-h-[40px] inline-flex items-center gap-1 px-3.5 rounded-xl text-xs font-semibold bg-[#0D9488] text-white hover:bg-[#0F766E] whitespace-nowrap"
           >
             <X className="w-3.5 h-3.5" />
-            Done
+            <span>Done</span>
           </button>
         </div>
       </div>

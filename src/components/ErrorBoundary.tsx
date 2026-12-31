@@ -24,8 +24,8 @@ export class ErrorBoundary extends React.Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-[#F7F9FB] flex items-center justify-center p-6">
-          <div className="sketch-card-ink rounded-2xl max-w-md w-full p-6 text-center space-y-4">
+        <div className="min-h-screen bg-[#FAF9F6] flex items-center justify-center p-6">
+          <div className="sketch-card-ink rounded-3xl max-w-md w-full p-6 text-center space-y-4">
             <h1 className="text-xl font-bold text-[#1E293B]">Oops — Sketchbook Hiccup</h1>
             <p className="text-xs text-slate-600 break-words">{this.state.message}</p>
             <button

@@ -15,12 +15,44 @@ interface FixItDeckProps {
 
 type FixStage = 'original' | 'nudged' | 'twin';
 
-function answersMatch(rawInput: string, expected: string): boolean {
+function answersMatch(rawInput: string, expected: string, prompt?: string): boolean {
   const raw = rawInput.trim().toLowerCase().replace(/\s+/g, '');
   const target = expected.trim().toLowerCase().replace(/\s+/g, '');
   const rawNoUnit = raw.replace(/p$|cm$|kg$/i, '');
   const targetNoUnit = target.replace(/p$|cm$|kg$/i, '');
-  return raw === target || (rawNoUnit.length > 0 && rawNoUnit === targetNoUnit);
+  if (raw === target || (rawNoUnit.length > 0 && rawNoUnit === targetNoUnit)) {
+    return true;
+  }
+  // Allow hyphen-free pattern input (e.g. "GBR" for "G-B-R")
+  const rawLetters = raw.replace(/-/g, '');
+  const targetLetters = target.replace(/-/g, '');
+  if (rawLetters.length > 0 && rawLetters === targetLetters) {
+    return true;
+  }
+  // Backward-compatible mathematical check for any legacy multi-answer prompts saved earlier
+  if (prompt) {
+    const n = Number(rawNoUnit);
+    const isPosInt = Number.isInteger(n) && n > 0;
+    const multMatch = prompt.match(/jump onto a multiple of (\d+)/i);
+    if (multMatch && isPosInt && n % Number(multMatch[1]) === 0) return true;
+    const remMatch = prompt.match(/leaves (\d+) left over when divided by (\d+)/i);
+    if (remMatch && isPosInt && n % Number(remMatch[2]) === Number(remMatch[1])) return true;
+    const digitSumMatch = prompt.match(/which 2-digit number has digits that add up to (\d+)/i);
+    if (
+      digitSumMatch &&
+      isPosInt &&
+      n >= 10 &&
+      n <= 99 &&
+      Math.floor(n / 10) + (n % 10) === Number(digitSumMatch[1])
+    ) {
+      return true;
+    }
+    if (/which pattern mirrors left to right/i.test(prompt) && /^[rgb]{6}$/.test(rawLetters)) {
+      const rev = rawLetters.split('').reverse().join('');
+      if (rawLetters === rev) return true;
+    }
+  }
+  return false;
 }
 
 export const FixItDeck: React.FC<FixItDeckProps> = ({
@@ -61,7 +93,7 @@ export const FixItDeck: React.FC<FixItDeckProps> = ({
     if (stage === 'twin') {
       const twin = twinMap[item.id];
       if (!twin) return;
-      if (answersMatch(raw, twin.correctAnswer)) {
+      if (answersMatch(raw, twin.correctAnswer, twin.prompt)) {
         soundFx.fanfare();
         setFeedback((prev) => ({
           ...prev,
@@ -88,7 +120,7 @@ export const FixItDeck: React.FC<FixItDeckProps> = ({
     }
 
     // Original or nudged stage
-    if (answersMatch(raw, item.answer)) {
+    if (answersMatch(raw, item.answer, item.prompt)) {
       soundFx.fanfare();
       setFeedback((prev) => ({
         ...prev,
@@ -180,7 +212,7 @@ export const FixItDeck: React.FC<FixItDeckProps> = ({
                 </div>
 
                 {stage === 'twin' && (
-                  <div className="rounded-xl bg-[#EEF3F6] border border-slate-200 p-3 text-xs text-slate-700 space-y-1">
+                  <div className="rounded-xl bg-[#F3F2EE] border border-slate-200 p-3 text-xs text-slate-700 space-y-1">
                     <div className="font-semibold text-slate-900">
                       How the first one worked ({item.prompt}):
                     </div>
@@ -234,7 +266,7 @@ export const FixItDeck: React.FC<FixItDeckProps> = ({
                       fb.ok
                         ? 'bg-[#CCFBF1]/45 border-[#0D9488]/40 text-[#0F766E]'
                         : fb.kind === 'worked'
-                          ? 'bg-[#EEF3F6] border-slate-200 text-slate-700'
+                          ? 'bg-[#F3F2EE] border-slate-200 text-slate-700'
                           : 'bg-[#FEF3C7]/55 border-[#F59E0B]/40 text-[#92400E]'
                     }`}
                   >
@@ -309,7 +341,7 @@ export const StrategyGuide: React.FC<StrategyGuideProps> = ({ onLaunchPuzzle }) 
                 <p className="text-sm text-slate-600 leading-relaxed">{strat.summary}</p>
               </div>
 
-              <div className="bg-[#EEF3F6] rounded-xl p-3.5 text-xs text-slate-700 leading-relaxed flex items-start gap-2">
+              <div className="bg-[#F3F2EE] rounded-xl p-3.5 text-xs text-slate-700 leading-relaxed flex items-start gap-2">
                 <Sparkles className="w-4 h-4 text-[#D97706] shrink-0 mt-0.5" />
                 <span>
                   <strong className="text-slate-900">Example: </strong>

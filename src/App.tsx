@@ -106,6 +106,19 @@ export default function App() {
   const [childMenuOpen, setChildMenuOpen] = useState<boolean>(false);
   const [notice, setNotice] = useState<string | null>(null);
 
+  // Close open overlays smoothly on Escape
+  useEffect(() => {
+    if (!tipsOpen && !childMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setTipsOpen(false);
+        setChildMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [tipsOpen, childMenuOpen]);
+
   // Sync sound engine with family setting
   useEffect(() => {
     soundFx.setEnabled(state.family.soundEnabled);
@@ -432,6 +445,7 @@ export default function App() {
   };
 
   const handleLaunchMiniGame = (gameId: MiniGameId) => {
+    if (!activeChild.arcadeEnabled) return;
     soundFx.hop();
     setActivePuzzle(null);
     setActiveMiniGame({ gameId, mode: 'sprint' });
@@ -772,35 +786,42 @@ export default function App() {
                       <ChevronDown className="w-3.5 h-3.5" />
                     </button>
                     {childMenuOpen && (
-                      <div className="absolute left-0 mt-1.5 w-48 sketch-card-ink rounded-xl p-1.5 z-20 space-y-0.5">
-                        {state.children.map((child) => {
-                          const selected = child.id === activeChild.id;
-                          return (
-                            <button
-                              key={child.id}
-                              type="button"
-                              onClick={() => {
-                                soundFx.tap();
-                                setActiveChildId(child.id);
-                                setChildMenuOpen(false);
-                              }}
-                              className={`w-full min-h-[42px] px-2.5 rounded-lg flex items-center justify-between gap-2 text-left text-sm font-semibold transition-colors ${
-                                selected
-                                  ? 'bg-[#CCFBF1]/50 text-[#0F766E]'
-                                  : 'text-slate-700 hover:bg-slate-100'
-                              }`}
-                            >
-                              <span className="inline-flex items-center gap-2">
-                                <StickCharacter avatar={child.avatarId} size={24} />
-                                <span>{child.name}</span>
-                              </span>
-                              <span className="text-xs font-mono text-slate-400">
-                                Y{child.yearLevel}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
+                      <>
+                        <div
+                          className="fixed inset-0 z-10"
+                          onClick={() => setChildMenuOpen(false)}
+                          aria-hidden="true"
+                        />
+                        <div className="absolute left-0 mt-1.5 w-48 sketch-card-ink rounded-xl p-1.5 z-20 space-y-0.5">
+                          {state.children.map((child) => {
+                            const selected = child.id === activeChild.id;
+                            return (
+                              <button
+                                key={child.id}
+                                type="button"
+                                onClick={() => {
+                                  soundFx.tap();
+                                  setActiveChildId(child.id);
+                                  setChildMenuOpen(false);
+                                }}
+                                className={`w-full min-h-[42px] px-2.5 rounded-lg flex items-center justify-between gap-2 text-left text-sm font-semibold transition-colors ${
+                                  selected
+                                    ? 'bg-[#CCFBF1]/50 text-[#0F766E]'
+                                    : 'text-slate-700 hover:bg-slate-100'
+                                }`}
+                              >
+                                <span className="inline-flex items-center gap-2">
+                                  <StickCharacter avatar={child.avatarId} size={24} />
+                                  <span>{child.name}</span>
+                                </span>
+                                <span className="text-xs font-mono text-slate-400">
+                                  Y{child.yearLevel}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </>
                     )}
                   </div>
                 )}
@@ -928,12 +949,14 @@ export default function App() {
                       Games
                     </h3>
                     <p className="text-sm text-slate-600">
-                      3 calm stick-figure maths games
+                      {activeChild.arcadeEnabled
+                        ? '3 calm stick-figure maths games'
+                        : 'Games are paused in Parents'}
                     </p>
                   </div>
                 </div>
                 <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#0D9488]">
-                  <span>Play a game</span>
+                  <span>{activeChild.arcadeEnabled ? 'Play a game' : 'View games'}</span>
                   <ArrowRight className="w-4 h-4" />
                 </span>
               </button>
@@ -1123,48 +1146,68 @@ export default function App() {
               </div>
             )}
 
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-              {GOOFY_MINI_GAMES.map((game) => {
-                const gameSessions = childSessions.filter((s) => s.gameId === game.id);
-                const bestScore = gameSessions.reduce((m, s) => Math.max(m, s.score), 0);
+            {!activeChild.arcadeEnabled ? (
+              <div className="sketch-card rounded-2xl p-8 text-center space-y-3 max-w-lg mx-auto">
+                <div className="flex justify-center">
+                  <StickCharacter avatar="stick_hopper" mood="idle" size={72} />
+                </div>
+                <h2 className="text-lg font-bold text-[#1E293B]">Games are taking a break</h2>
+                <p className="text-sm text-slate-600">
+                  A grown-up can switch games back on anytime inside Parents.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => handleNavClick('puzzles')}
+                  className="tactile-btn min-h-[46px] px-5 rounded-xl bg-[#0D9488] text-white text-sm font-semibold hover:bg-[#0F766E] inline-flex items-center gap-2"
+                >
+                  <span>Browse Puzzles</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+                {GOOFY_MINI_GAMES.map((game) => {
+                  const gameSessions = childSessions.filter((s) => s.gameId === game.id);
+                  const bestScore = gameSessions.reduce((m, s) => Math.max(m, s.score), 0);
 
-                return (
-                  <div
-                    key={game.id}
-                    className="sketch-card rounded-2xl p-6 flex flex-col justify-between gap-6"
-                  >
-                    <div className="space-y-4">
-                      <div className="flex items-center justify-between">
-                        <StickCharacter
-                          avatar={MINI_GAME_MASCOTS[game.id]}
-                          mood="hop"
-                          size={64}
-                        />
-                        {gameSessions.length > 0 && (
-                          <span className="text-xs font-mono tabular-nums text-slate-500">
-                            Best {bestScore}/10
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <h2 className="text-xl font-bold text-[#1E293B]">{game.title}</h2>
-                        <p className="text-sm text-slate-600 leading-relaxed">{game.tagline}</p>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => handleLaunchMiniGame(game.id)}
-                      className="tactile-btn w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#0D9488] text-white text-sm font-semibold hover:bg-[#0F766E]"
+                  return (
+                    <div
+                      key={game.id}
+                      className="sketch-card rounded-2xl p-6 flex flex-col justify-between gap-6"
                     >
-                      <span>Play</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
+                      <div className="space-y-4">
+                        <div className="flex items-center justify-between">
+                          <StickCharacter
+                            avatar={MINI_GAME_MASCOTS[game.id]}
+                            mood="hop"
+                            size={64}
+                          />
+                          {gameSessions.length > 0 && (
+                            <span className="text-xs font-mono tabular-nums text-slate-500">
+                              Best {bestScore}/10
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <h2 className="text-xl font-bold text-[#1E293B]">{game.title}</h2>
+                          <p className="text-sm text-slate-600 leading-relaxed">{game.tagline}</p>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleLaunchMiniGame(game.id)}
+                        className="tactile-btn w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#0D9488] text-white text-sm font-semibold hover:bg-[#0F766E]"
+                      >
+                        <span>Play</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         ) : activeTab === 'fixit' ? (
           <FixItDeck
@@ -1244,23 +1287,24 @@ export default function App() {
       {/* Calm Puzzle Tips Modal */}
       {tipsOpen && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Puzzle-Solving Tips"
           className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-[2px] flex items-center justify-center p-4 sm:p-6"
           onClick={() => setTipsOpen(false)}
         >
           <div
-            className="bg-[#FAF9F6] border border-slate-200 rounded-3xl max-w-4xl w-full max-h-[85vh] overflow-y-auto p-6 sm:p-8 shadow-xl space-y-5"
+            className="bg-[#FAF9F6] border border-slate-200 rounded-3xl max-w-4xl w-full max-h-[85vh] overflow-y-auto p-6 sm:p-8 shadow-xl relative"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-end">
-              <button
-                type="button"
-                onClick={() => setTipsOpen(false)}
-                aria-label="Close Puzzle Tips"
-                className="min-h-[44px] min-w-[44px] rounded-xl border border-slate-200 bg-white text-slate-600 hover:text-[#1E293B] inline-flex items-center justify-center"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => setTipsOpen(false)}
+              aria-label="Close Puzzle Tips"
+              className="tactile-btn absolute top-5 right-5 min-h-[44px] min-w-[44px] rounded-xl border border-slate-200 bg-white text-slate-600 hover:text-[#1E293B] inline-flex items-center justify-center"
+            >
+              <X className="w-5 h-5" />
+            </button>
             <StrategyGuide onLaunchPuzzle={handleOpenPuzzle} />
           </div>
         </div>

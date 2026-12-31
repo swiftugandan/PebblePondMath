@@ -71,31 +71,41 @@ function makeNumberQuestion(yearLevel: number, idx: number): SprintQuestion {
     return {
       id: `q_num_${idx}_${Date.now()}`,
       strand: 'number',
-      prompt: `Jump onto a multiple of ${mult}!`,
-      shortRule: `Multiple of ${mult}`,
-      options: uniqueDistractors(
-        ans,
-        [ans - 1, ans + 1, ans + 2, ans - 2, ans + 3].filter((v) => v % mult !== 0),
-      ),
+      prompt: `Susie packs ${factor} boxes of ${mult} eggs. How many eggs altogether?`,
+      shortRule: `${factor} × ${mult}`,
+      options: uniqueDistractors(ans, [ans - mult, ans - 2, ans + 2, ans + mult, ans + 4]),
       correctAnswer: String(ans),
-      nudge: `Count up in the ${mult} times table — which choice lands cleanly in it?`,
-      explanation: `${factor} × ${mult} = ${ans} is a multiple of ${mult}.`,
+      nudge: `Count up ${factor} times in the ${mult} times table!`,
+      explanation: `${factor} × ${mult} = ${ans} eggs altogether.`,
       yearLevel,
     };
   }
-  const div = randInt(4, 7);
+  const div = randInt(6, 9);
+  const q = randInt(5, 11);
   const rem = randInt(1, div - 1);
-  const ans = div * randInt(5, 11) + rem;
-  const bads = [ans - 1, ans + 1, ans + 2, ans - 2, ans + 3].filter((v) => v % div !== rem);
+  const total = div * q + rem;
+  if (idx % 2 === 0) {
+    return {
+      id: `q_num_${idx}_${Date.now()}`,
+      strand: 'number',
+      prompt: `Maisie shares ${total} crumbs into groups of ${div}. How many are left over?`,
+      shortRule: `${total} ÷ ${div} remainder?`,
+      options: uniqueDistractors(rem, [0, 1, 2, 3, 4, 5, 6, 7].filter((x) => x < div)),
+      correctAnswer: String(rem),
+      nudge: `Count up in ${div}s until you get as close to ${total} as you can without going past.`,
+      explanation: `${q} × ${div} = ${q * div}, leaving ${rem} left over.`,
+      yearLevel,
+    };
+  }
   return {
     id: `q_num_${idx}_${Date.now()}`,
     strand: 'number',
-    prompt: `Which number leaves ${rem} left over when divided by ${div}?`,
-    shortRule: `÷ ${div} leaves ${rem}`,
-    options: uniqueDistractors(ans, bads),
-    correctAnswer: String(ans),
-    nudge: `Take ${rem} off a number and check if what stays is in the ${div} times table.`,
-    explanation: `${ans} = ${Math.floor(ans / div)} × ${div} + ${rem}.`,
+    prompt: `A number makes ${q} full groups of ${div} with ${rem} left over. What is the number?`,
+    shortRule: `${q} × ${div} + ${rem}`,
+    options: uniqueDistractors(total, [total - div, total - 1, total + 1, total + 2, total + div]),
+    correctAnswer: String(total),
+    nudge: `Work out ${q} × ${div} first, then add the ${rem} left over.`,
+    explanation: `${q} × ${div} = ${q * div}, plus ${rem} left over makes ${total}.`,
     yearLevel,
   };
 }
@@ -192,19 +202,19 @@ function makeLogicQuestion(yearLevel: number, idx: number): SprintQuestion {
     const units = randInt(1, 9);
     const targetSum = tens + units;
     const ans = tens * 10 + units;
-    const bads: number[] = [];
-    for (let k = 12; k < 95 && bads.length < 6; k += 7) {
-      if (Math.floor(k / 10) + (k % 10) !== targetSum) bads.push(k);
-    }
+    const swapped = units * 10 + tens;
+    const bads = [ans - 1, ans + 1, ans + 2, ans - 2, swapped, ans + 10].filter(
+      (k) => k >= 10 && k <= 99 && k !== ans,
+    );
     return {
       id: `q_log_${idx}_${Date.now()}`,
       strand: 'logic',
-      prompt: `Dan the Detective: Which 2-digit number has digits that add up to ${targetSum}?`,
-      shortRule: `Digits add to ${targetSum}`,
+      prompt: `Dan the Detective: My tens digit is ${tens}, and my two digits add up to ${targetSum}. What number am I?`,
+      shortRule: `Tens ${tens}, sum ${targetSum}`,
       options: uniqueDistractors(ans, bads),
       correctAnswer: String(ans),
-      nudge: `Split each 2-digit number into its tens digit and ones digit, then add those two digits.`,
-      explanation: `${tens} + ${units} = ${targetSum}, so ${ans} matches the clue!`,
+      nudge: `You already know the tens digit is ${tens} — what ones digit adds to ${tens} to make ${targetSum}?`,
+      explanation: `${tens} + ${units} = ${targetSum}, so with ${tens} in the tens place the number is ${ans}!`,
       yearLevel,
     };
   }
@@ -228,12 +238,12 @@ function makeShapeQuestion(yearLevel: number, idx: number): SprintQuestion {
   const bankY12: Omit<SprintQuestion, 'id' | 'yearLevel'>[] = [
     {
       strand: 'shape',
-      prompt: 'Which pattern mirrors left to right?',
-      shortRule: 'Pick the mirror line',
-      options: ['R-B-G-G-B-R', 'R-B-G-R-B-G', 'R-R-B-G-G-B', 'B-G-R-B-G-R'],
-      correctAnswer: 'R-B-G-G-B-R',
-      nudge: 'Check the two outside letters first, then move inward one pair at a time.',
-      explanation: 'R-B-G on the left mirrors cleanly to G-B-R on the right!',
+      prompt: 'The left half of a mirror line is R-B-G. What is the right half?',
+      shortRule: 'Mirror of R-B-G',
+      options: ['G-B-R', 'R-B-G', 'B-G-R', 'G-R-B'],
+      correctAnswer: 'G-B-R',
+      nudge: 'Flip the order backwards: the letter closest to the mirror (G) comes first on the right!',
+      explanation: 'R-B-G on the left mirrors backwards to G-B-R on the right!',
     },
     {
       strand: 'shape',
@@ -372,6 +382,12 @@ export function generateTwinQuestion(
  */
 export function deriveNonSpoilerNudge(strand: MathStrand, prompt: string): string {
   const lower = prompt.toLowerCase();
+  if (lower.includes('full groups of') && lower.includes('left over')) {
+    return 'Multiply the number of full groups by the group size first, then add the leftover amount.';
+  }
+  if (lower.includes('boxes of') && lower.includes('altogether')) {
+    return 'Multiply the number of boxes by how many eggs are in each box (or skip-count!).';
+  }
   if (lower.includes('left over') || lower.includes('divided')) {
     return 'Count up in equal groups until you get as close as you can without going past, then see how many stay left over.';
   }
@@ -387,6 +403,9 @@ export function deriveNonSpoilerNudge(strand: MathStrand, prompt: string): strin
   if (lower.includes('wheels') || lower.includes('legs') || lower.includes('spots')) {
     return 'Work out each group’s total separately first, then add the two totals together.';
   }
+  if (lower.includes('tens digit')) {
+    return 'Take the tens digit away from the digit total to find the ones digit, then put them together.';
+  }
   if (lower.includes('digits')) {
     return 'Split each 2-digit number into its tens digit and ones digit, then add them together.';
   }
@@ -394,7 +413,7 @@ export function deriveNonSpoilerNudge(strand: MathStrand, prompt: string): strin
     return 'Remember a rectangle has four sides — add both long sides and both short sides!';
   }
   if (lower.includes('mirror') || lower.includes('symmetr')) {
-    return 'Match the outside pieces first, then work inward pair by pair across the middle.';
+    return 'Flip the letters backwards across the mirror line so the closest piece stays closest.';
   }
   if (lower.includes('dice')) {
     return 'Think: what number adds to this face to make 7?';

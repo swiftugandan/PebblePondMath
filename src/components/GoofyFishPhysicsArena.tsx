@@ -452,11 +452,11 @@ export const GoofyFishPhysicsArena: React.FC<GoofyFishPhysicsArenaProps> = ({
         a.eraserProgress = Math.min(0.72, a.eraserProgress + 0.0005);
       }
 
-      // Clear & notebook paper dot grid
+      // Clear & warm drawing paper dot grid
       ctx.clearRect(0, 0, W, H);
-      ctx.fillStyle = '#F7F9FB';
+      ctx.fillStyle = '#FAF9F6';
       ctx.fillRect(0, 0, W, H);
-      ctx.fillStyle = '#CBD5E1';
+      ctx.fillStyle = '#D8D5CE';
       for (let gx = 18; gx < W; gx += 26) {
         for (let gy = 18; gy < H; gy += 26) {
           ctx.fillRect(gx, gy, 1.5, 1.5);
@@ -516,7 +516,7 @@ export const GoofyFishPhysicsArena: React.FC<GoofyFishPhysicsArenaProps> = ({
         // 4 vertical sketched lanes
         options.forEach((opt, idx) => {
           const lx = 135 + idx * 145;
-          ctx.fillStyle = idx % 2 === 0 ? '#FFFFFF' : '#EEF3F6';
+          ctx.fillStyle = idx % 2 === 0 ? '#FFFFFF' : '#F3F2EE';
           ctx.fillRect(lx - 58, 24, 116, 242);
           ctx.strokeStyle = '#CBD5E1';
           ctx.lineWidth = 1.5;
@@ -773,9 +773,9 @@ export const GoofyFishPhysicsArena: React.FC<GoofyFishPhysicsArenaProps> = ({
       )}
 
       {phase === 'PLAYING' && currentQuestion && (
-        <div className="sketch-card-ink rounded-2xl overflow-hidden max-w-4xl mx-auto">
+        <div className="sketch-card-ink rounded-3xl overflow-hidden max-w-4xl mx-auto">
           {/* Unobtrusive Top HUD */}
-          <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-3.5 bg-[#EEF3F6] border-b border-slate-200">
+          <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-3.5 bg-[#F3F2EE] border-b border-slate-200">
             <div className="flex items-center gap-4 text-xs font-mono font-semibold tabular-nums text-slate-700">
               <span>
                 Q {qIndex + 1}/{questions.length}
@@ -799,7 +799,7 @@ export const GoofyFishPhysicsArena: React.FC<GoofyFishPhysicsArenaProps> = ({
           </div>
 
           {/* 60fps GoofyFish Stick-Figure Physics Canvas */}
-          <div className="bg-[#F7F9FB] p-3">
+          <div className="bg-[#FAF9F6] p-3">
             <canvas
               ref={canvasRef}
               width={720}
