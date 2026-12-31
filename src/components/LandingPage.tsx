@@ -865,8 +865,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <div className="space-y-2">
                 <h3 className="text-lg font-bold text-[#1E293B]">PIN-locked Parent Space</h3>
                 <p className="text-sm sm:text-[15px] text-slate-600 leading-relaxed">
-                  Set gentle daily puzzle goals, turn mini-game timers on or off, lock a child to
-                  their year band, and open the full 83-challenge UK answer &amp; talk-prompt guide.
+                  Choose your own 4-digit PIN the first time you tap <strong>Parents</strong>. Set
+                  daily puzzle goals, switch timers on or off, lock a child’s year band, and open
+                  the 83-challenge UK answer guide.
                 </p>
               </div>
 

@@ -3,6 +3,8 @@ import {
   ArrowRight,
   BookOpen,
   CheckCircle2,
+  Eye,
+  EyeOff,
   KeyRound,
   Lock,
   MessageCircle,
@@ -80,6 +82,12 @@ export const ParentSpace: React.FC<ParentSpaceProps> = ({
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
   const [claimingNewPin, setClaimingNewPin] = useState(!family.pinClaimed);
+  const [setupFirstPin, setSetupFirstPin] = useState<string | null>(null);
+  const [showSetupDigits, setShowSetupDigits] = useState(true);
+  const [resetGateOpen, setResetGateOpen] = useState(false);
+  const [resetChallenge, setResetChallenge] = useState<{ a: number; b: number }>({ a: 14, b: 3 });
+  const [resetAnswer, setResetAnswer] = useState('');
+  const [resetError, setResetError] = useState('');
   const [parentTab, setParentTab] = useState<ParentTab>('mastery');
 
   // Inspecting child in Parent View
@@ -88,8 +96,10 @@ export const ParentSpace: React.FC<ParentSpaceProps> = ({
     childrenList.find((c) => c.id === inspectChildId) ?? childrenList[0];
 
   useEffect(() => {
-    setClaimingNewPin(!family.pinClaimed);
-  }, [family.pinClaimed]);
+    if (!unlocked) {
+      setClaimingNewPin(!family.pinClaimed);
+    }
+  }, [family.pinClaimed, unlocked]);
 
   useEffect(() => {
     setInspectChildId(activeChildId);
@@ -107,14 +117,15 @@ export const ParentSpace: React.FC<ParentSpaceProps> = ({
 
   // Settings PIN change state
   const [nextPinDraft, setNextPinDraft] = useState('');
+  const [showNextPin, setShowNextPin] = useState(false);
   const [savedToast, setSavedToast] = useState('');
 
   const flashSaved = (msg: string) => {
     setSavedToast(msg);
-    window.setTimeout(() => setSavedToast(''), 2500);
+    window.setTimeout(() => setSavedToast(''), 3000);
   };
 
-  // PIN keypad handler
+  // PIN keypad handler (supports both 2-step first-time setup and unlock)
   const pressDigit = (d: string) => {
     if (pinInput.length >= 4) return;
     soundFx.tap();
@@ -123,18 +134,87 @@ export const ParentSpace: React.FC<ParentSpaceProps> = ({
     setPinError('');
     if (next.length === 4) {
       if (claimingNewPin) {
-        onUpdatePin(next);
-        setClaimingNewPin(false);
-        setUnlocked(true);
-        soundFx.chime();
+        if (!setupFirstPin) {
+          // Step 1 complete -> move to Step 2 confirmation
+          window.setTimeout(() => {
+            setSetupFirstPin(next);
+            setPinInput('');
+          }, 180);
+        } else if (next === setupFirstPin) {
+          onUpdatePin(next);
+          setClaimingNewPin(false);
+          setSetupFirstPin(null);
+          setPinInput('');
+          setUnlocked(true);
+          soundFx.chime();
+          flashSaved('Parent PIN saved! You can change it anytime in Goals, Timers & PIN.');
+        } else {
+          soundFx.splash();
+          setPinError('Those two PINs did not match. Enter your 4 digits again to confirm.');
+          window.setTimeout(() => setPinInput(''), 350);
+        }
       } else if (next === family.parentPin) {
+        setPinInput('');
         setUnlocked(true);
         soundFx.chime();
       } else {
         soundFx.splash();
-        setPinError('Incorrect PIN. Try again.');
+        setPinError('Incorrect PIN. Try again or use "Forgot PIN?" below.');
         window.setTimeout(() => setPinInput(''), 350);
       }
+    }
+  };
+
+  // Allow typing PIN directly on a physical keyboard while on the lock/setup screen
+  useEffect(() => {
+    if (unlocked || resetGateOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (/^[0-9]$/.test(e.key)) {
+        e.preventDefault();
+        pressDigit(e.key);
+      } else if (e.key === 'Backspace') {
+        e.preventDefault();
+        setPinInput((p) => p.slice(0, -1));
+        setPinError('');
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        setPinInput('');
+        setPinError('');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
+  const openResetGate = () => {
+    soundFx.tap();
+    const pairs = [
+      { a: 14, b: 3 },
+      { a: 12, b: 7 },
+      { a: 16, b: 4 },
+      { a: 13, b: 6 },
+      { a: 15, b: 5 },
+    ];
+    const pick = pairs[Math.floor(Math.random() * pairs.length)];
+    setResetChallenge(pick);
+    setResetAnswer('');
+    setResetError('');
+    setResetGateOpen(true);
+  };
+
+  const verifyResetGate = () => {
+    const expected = resetChallenge.a * resetChallenge.b;
+    if (Number(resetAnswer.trim()) === expected) {
+      soundFx.chime();
+      setResetGateOpen(false);
+      setClaimingNewPin(true);
+      setSetupFirstPin(null);
+      setPinInput('');
+      setPinError('');
+      setShowSetupDigits(true);
+    } else {
+      soundFx.splash();
+      setResetError('Not quite right — try multiplying again.');
     }
   };
 
@@ -245,40 +325,132 @@ export const ParentSpace: React.FC<ParentSpaceProps> = ({
   }, [inspectedChild, progressMap, fixits]);
 
   if (!unlocked) {
+    if (resetGateOpen) {
+      return (
+        <div className="max-w-md mx-auto py-8">
+          <div className="sketch-card-ink rounded-3xl p-6 sm:p-8 text-center space-y-5">
+            <div className="w-12 h-12 rounded-xl bg-[#F3F2EE] border border-slate-200 flex items-center justify-center mx-auto">
+              <KeyRound className="w-6 h-6 text-[#0D9488]" />
+            </div>
+            <div className="space-y-1.5">
+              <div className="text-xs font-semibold text-[#0F766E]">Quick Adult Check</div>
+              <h1 className="text-2xl font-bold text-[#1E293B]">Reset Parent PIN</h1>
+              <p className="text-sm text-slate-600">
+                Solve this quick question to choose a brand-new 4-digit Parent PIN:
+              </p>
+            </div>
+
+            <div className="bg-[#F3F2EE] rounded-2xl py-4 px-5 border border-slate-200">
+              <span className="font-mono text-2xl font-bold text-[#1E293B] tabular-nums">
+                {resetChallenge.a} × {resetChallenge.b} = ?
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 max-w-[240px] mx-auto">
+              <input
+                type="text"
+                inputMode="numeric"
+                value={resetAnswer}
+                onChange={(e) => {
+                  setResetAnswer(e.target.value.replace(/[^0-9]/g, ''));
+                  setResetError('');
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') verifyResetGate();
+                }}
+                placeholder="Answer"
+                aria-label="Adult verification answer"
+                className="flex-1 min-h-[46px] px-4 rounded-xl border border-slate-300 bg-white font-mono text-base text-center font-bold focus:outline-none focus:border-[#0D9488]"
+              />
+              <button
+                type="button"
+                onClick={verifyResetGate}
+                className="tactile-btn min-h-[46px] px-5 rounded-xl bg-[#0D9488] text-white text-sm font-semibold hover:bg-[#0F766E]"
+              >
+                Continue
+              </button>
+            </div>
+
+            {resetError && <p className="text-xs font-semibold text-[#E11D48]">{resetError}</p>}
+
+            <button
+              type="button"
+              onClick={() => {
+                soundFx.tap();
+                setResetGateOpen(false);
+              }}
+              className="min-h-[40px] px-3 text-xs font-semibold text-slate-500 hover:text-slate-800"
+            >
+              Back to PIN Keypad
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    const isConfirmStep = claimingNewPin && Boolean(setupFirstPin);
+
     return (
       <div className="max-w-md mx-auto py-8">
         <div className="sketch-card-ink rounded-3xl p-6 sm:p-8 text-center space-y-6">
           <div className="w-12 h-12 rounded-xl bg-[#F3F2EE] border border-slate-200 flex items-center justify-center mx-auto">
-            <Lock className="w-6 h-6 text-[#1E293B]" />
-          </div>
-          <div className="space-y-1.5">
-            <h1 className="text-2xl font-bold text-[#1E293B]">
-              {claimingNewPin ? 'Set Your Parent PIN' : 'Parent Space'}
-            </h1>
-            <p className="text-sm text-slate-600">
-              {claimingNewPin
-                ? 'Choose a 4-digit PIN to keep Parent Space, answer keys, and controls separate from child play.'
-                : 'Enter your 4-digit PIN to view strand mastery, child profiles, and the STEM answer key.'}
-            </p>
-            {!claimingNewPin && !family.pinClaimed && (
-              <p className="text-xs font-mono text-slate-500">Default preview PIN: 1234</p>
+            {claimingNewPin ? (
+              <KeyRound className="w-6 h-6 text-[#0D9488]" />
+            ) : (
+              <Lock className="w-6 h-6 text-[#1E293B]" />
             )}
           </div>
-
-          {/* 4 PIN dots */}
-          <div className="flex items-center justify-center gap-3">
-            {[0, 1, 2, 3].map((i) => (
-              <div
-                key={i}
-                className={`w-12 h-12 rounded-xl border-2 font-mono text-2xl font-bold flex items-center justify-center ${
-                  pinInput.length > i
-                    ? 'border-[#0D9488] bg-[#CCFBF1]/40 text-[#1E293B]'
-                    : 'border-slate-300 bg-white text-slate-300'
-                }`}
-              >
-                {pinInput.length > i ? '●' : ''}
+          <div className="space-y-1.5">
+            {claimingNewPin && (
+              <div className="text-xs font-mono font-semibold text-[#0F766E]">
+                {isConfirmStep ? 'Step 2 of 2 · Confirm PIN' : 'First time here · Step 1 of 2'}
               </div>
-            ))}
+            )}
+            <h1 className="text-2xl font-bold text-[#1E293B]">
+              {claimingNewPin
+                ? isConfirmStep
+                  ? 'Confirm Your Parent PIN'
+                  : 'Create Your Parent PIN'
+                : 'Parent Space'}
+            </h1>
+            <p className="text-sm text-slate-600 leading-relaxed">
+              {claimingNewPin
+                ? isConfirmStep
+                  ? 'Type or tap the same 4 numbers once more to save your Parent PIN.'
+                  : 'Pick any 4 numbers you will remember. This keeps answer keys and parent settings separate from child play.'
+                : 'Enter your 4-digit Parent PIN using your keyboard or the keypad below.'}
+            </p>
+          </div>
+
+          {/* 4 PIN boxes (digits visible during setup if toggled on, masked on unlock) */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-center gap-3">
+              {[0, 1, 2, 3].map((i) => {
+                const filled = pinInput.length > i;
+                return (
+                  <div
+                    key={i}
+                    className={`w-12 h-12 rounded-xl border-2 font-mono text-2xl font-bold flex items-center justify-center ${
+                      filled
+                        ? 'border-[#0D9488] bg-[#CCFBF1]/40 text-[#1E293B]'
+                        : 'border-slate-300 bg-white text-slate-300'
+                    }`}
+                  >
+                    {filled ? (claimingNewPin && showSetupDigits ? pinInput[i] : '●') : ''}
+                  </div>
+                );
+              })}
+            </div>
+            {claimingNewPin && (
+              <button
+                type="button"
+                onClick={() => setShowSetupDigits((v) => !v)}
+                className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-slate-800"
+              >
+                {showSetupDigits ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                <span>{showSetupDigits ? 'Hide digits' : 'Show digits'}</span>
+              </button>
+            )}
           </div>
 
           {pinError && <p className="text-xs font-semibold text-[#E11D48]">{pinError}</p>}
@@ -289,24 +461,55 @@ export const ParentSpace: React.FC<ParentSpaceProps> = ({
                 key={key}
                 type="button"
                 onClick={() => {
-                  if (key === 'Clear') setPinInput('');
-                  else if (key === 'Back') setPinInput((p) => p.slice(0, -1));
-                  else pressDigit(key);
+                  if (key === 'Clear') {
+                    setPinInput('');
+                    setPinError('');
+                  } else if (key === 'Back') {
+                    setPinInput((p) => p.slice(0, -1));
+                    setPinError('');
+                  } else {
+                    pressDigit(key);
+                  }
                 }}
-                className="h-12 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 font-mono text-base font-bold text-[#1E293B] transition-colors"
+                className="tactile-btn h-12 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 font-mono text-base font-bold text-[#1E293B] transition-colors"
               >
                 {key === 'Back' ? '←' : key}
               </button>
             ))}
           </div>
 
-          <button
-            type="button"
-            onClick={onExitParent}
-            className="min-h-[40px] px-3 text-xs font-semibold text-slate-500 hover:text-slate-800"
-          >
-            Back to Home
-          </button>
+          <div className="flex flex-wrap items-center justify-center gap-4 pt-1">
+            {isConfirmStep ? (
+              <button
+                type="button"
+                onClick={() => {
+                  soundFx.tap();
+                  setSetupFirstPin(null);
+                  setPinInput('');
+                  setPinError('');
+                }}
+                className="min-h-[40px] px-3 text-xs font-semibold text-[#0F766E] hover:underline"
+              >
+                Pick different digits
+              </button>
+            ) : !claimingNewPin ? (
+              <button
+                type="button"
+                onClick={openResetGate}
+                className="min-h-[40px] px-3 text-xs font-semibold text-[#0F766E] hover:underline"
+              >
+                Forgot PIN?
+              </button>
+            ) : null}
+
+            <button
+              type="button"
+              onClick={onExitParent}
+              className="min-h-[40px] px-3 text-xs font-semibold text-slate-500 hover:text-slate-800"
+            >
+              Back to Home
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -1167,28 +1370,44 @@ export const ParentSpace: React.FC<ParentSpaceProps> = ({
             </div>
 
             <div className="space-y-3">
-              <label className="block text-xs font-semibold text-slate-700">
-                Change 4-Digit Parent PIN
-              </label>
-              <div className="flex items-center gap-2">
-                <input
-                  type="password"
-                  inputMode="numeric"
-                  maxLength={4}
-                  value={nextPinDraft}
-                  onChange={(e) => setNextPinDraft(e.target.value.replace(/[^0-9]/g, '').slice(0, 4))}
-                  placeholder="4 digits"
-                  className="w-36 px-3.5 py-2 rounded-lg border border-slate-300 bg-white font-mono text-sm tracking-widest"
-                />
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Change 4-Digit Parent PIN
+                </label>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Your PIN locks Parent Space on this device{isCloudSynced ? ' and across synced devices' : ''}. If you ever forget it, use “Forgot PIN?” on the lock screen.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative">
+                  <input
+                    type={showNextPin ? 'text' : 'password'}
+                    inputMode="numeric"
+                    maxLength={4}
+                    value={nextPinDraft}
+                    onChange={(e) => setNextPinDraft(e.target.value.replace(/[^0-9]/g, '').slice(0, 4))}
+                    placeholder="4 digits"
+                    className="w-40 min-h-[44px] pl-3.5 pr-10 rounded-xl border border-slate-300 bg-white font-mono text-sm tracking-widest focus:outline-none focus:border-[#0D9488]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowNextPin((v) => !v)}
+                    aria-label={showNextPin ? 'Hide new PIN' : 'Show new PIN'}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-700"
+                  >
+                    {showNextPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
                 <button
                   type="button"
                   disabled={nextPinDraft.length !== 4}
                   onClick={() => {
                     onUpdatePin(nextPinDraft);
                     setNextPinDraft('');
-                    flashSaved('Parent PIN updated.');
+                    setShowNextPin(false);
+                    flashSaved('New 4-digit Parent PIN saved!');
                   }}
-                  className="px-4 py-2 rounded-lg bg-[#1E293B] text-white text-xs font-semibold hover:bg-slate-800 disabled:opacity-40"
+                  className="tactile-btn min-h-[44px] px-5 rounded-xl bg-[#1E293B] text-white text-xs font-semibold hover:bg-slate-800 disabled:opacity-40"
                 >
                   Save PIN
                 </button>
