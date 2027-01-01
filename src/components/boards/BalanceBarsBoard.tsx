@@ -171,7 +171,7 @@ export const BalanceBarsBoard: React.FC<BoardEngineProps> = ({
                 <button
                   type="button"
                   onClick={() => setGoldAmount((a) => Math.max(1, a - 1))}
-                  className="w-9 h-9 rounded-lg border border-slate-300 bg-white flex items-center justify-center"
+                  className="tactile-btn w-11 h-11 rounded-xl border border-slate-300 bg-white flex items-center justify-center"
                   aria-label="Decrease bars to move"
                 >
                   <Minus className="w-4 h-4" />
@@ -180,7 +180,7 @@ export const BalanceBarsBoard: React.FC<BoardEngineProps> = ({
                 <button
                   type="button"
                   onClick={() => setGoldAmount((a) => Math.min(goldPiles[goldFrom], a + 1))}
-                  className="w-9 h-9 rounded-lg border border-slate-300 bg-white flex items-center justify-center"
+                  className="tactile-btn w-11 h-11 rounded-xl border border-slate-300 bg-white flex items-center justify-center"
                   aria-label="Increase bars to move"
                 >
                   <Plus className="w-4 h-4" />
@@ -347,7 +347,7 @@ export const BalanceBarsBoard: React.FC<BoardEngineProps> = ({
 
     return (
       <div className="space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3 bg-[#F3F2EE] rounded-2xl px-4 py-3 border border-slate-200">
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-[#F3F2EE] rounded-2xl px-4 py-3">
           <span className="text-sm font-semibold text-[#1E293B]">
             Day 1 sandcastles (drops by 4 each day):
           </span>

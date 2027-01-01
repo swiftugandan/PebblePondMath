@@ -416,7 +416,7 @@ export const MathWorkbenchBoard: React.FC<BoardEngineProps> = ({
 
         <p className="text-sm font-bold text-[#1E293B] text-center">{st.title}</p>
 
-        <div className="space-y-3 bg-[#FAF9F6] rounded-2xl border border-slate-200 p-4">
+        <div className="space-y-3 bg-[#FAF9F6] rounded-2xl p-4">
           <div className="space-y-1">
             <div className="text-xs font-semibold text-slate-600">
               Target Track: {st.targetDesc}
@@ -648,7 +648,7 @@ export const MathWorkbenchBoard: React.FC<BoardEngineProps> = ({
           </div>
         </div>
 
-        <div className="bg-[#FAF9F6] rounded-2xl border border-slate-200 p-4 space-y-3">
+        <div className="bg-[#FAF9F6] rounded-2xl p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-sm font-bold text-[#1E293B]">
               Book Pages: <span className="font-mono text-xl text-[#0F766E]">{bookPages}</span>
@@ -1283,7 +1283,7 @@ export const MathWorkbenchBoard: React.FC<BoardEngineProps> = ({
                   onMarkMove();
                   setMilHours((h) => (h + 23) % 24);
                 }}
-                className="w-9 h-9 rounded-lg border border-slate-300 bg-white font-bold"
+                className="tactile-btn w-11 h-11 rounded-xl border border-slate-300 bg-white font-bold"
               >
                 −
               </button>
@@ -1294,7 +1294,7 @@ export const MathWorkbenchBoard: React.FC<BoardEngineProps> = ({
                   onMarkMove();
                   setMilHours((h) => (h + 1) % 24);
                 }}
-                className="w-9 h-9 rounded-lg border border-slate-300 bg-white font-bold"
+                className="tactile-btn w-11 h-11 rounded-xl border border-slate-300 bg-white font-bold"
               >
                 +
               </button>
@@ -1309,7 +1309,7 @@ export const MathWorkbenchBoard: React.FC<BoardEngineProps> = ({
                 onMarkMove();
                 setMilMins((m) => (m + 59) % 60);
               }}
-              className="w-9 h-9 rounded-lg border border-slate-300 bg-white font-bold"
+              className="tactile-btn w-11 h-11 rounded-xl border border-slate-300 bg-white font-bold"
             >
               −
             </button>
@@ -1320,7 +1320,7 @@ export const MathWorkbenchBoard: React.FC<BoardEngineProps> = ({
                 onMarkMove();
                 setMilMins((m) => (m + 1) % 60);
               }}
-              className="w-9 h-9 rounded-lg border border-slate-300 bg-white font-bold"
+              className="tactile-btn w-11 h-11 rounded-xl border border-slate-300 bg-white font-bold"
             >
               +
             </button>
@@ -1335,7 +1335,7 @@ export const MathWorkbenchBoard: React.FC<BoardEngineProps> = ({
                   onMarkMove();
                   setMilSecs((s) => (s + 55) % 60);
                 }}
-                className="w-9 h-9 rounded-lg border border-slate-300 bg-white font-bold"
+                className="tactile-btn w-11 h-11 rounded-xl border border-slate-300 bg-white font-bold"
               >
                 −5
               </button>
@@ -1346,7 +1346,7 @@ export const MathWorkbenchBoard: React.FC<BoardEngineProps> = ({
                   onMarkMove();
                   setMilSecs((s) => (s + 5) % 60);
                 }}
-                className="w-9 h-9 rounded-lg border border-slate-300 bg-white font-bold"
+                className="tactile-btn w-11 h-11 rounded-xl border border-slate-300 bg-white font-bold"
               >
                 +5
               </button>

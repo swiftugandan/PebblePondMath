@@ -887,7 +887,7 @@ export const TileGraphBoard: React.FC<BoardEngineProps> = ({
                   <button
                     type="button"
                     onClick={() => changeBeads(rod, -1)}
-                    className="tactile-btn w-9 h-9 rounded-lg border-2 border-[#1E293B] bg-[#FAF9F6] text-[#1E293B] flex items-center justify-center"
+                    className="tactile-btn w-11 h-11 rounded-xl border-2 border-[#1E293B] bg-[#FAF9F6] text-[#1E293B] flex items-center justify-center"
                     aria-label={`Remove bead from ${rodNames[rod]}`}
                   >
                     <Minus className="w-4 h-4" />
@@ -898,7 +898,7 @@ export const TileGraphBoard: React.FC<BoardEngineProps> = ({
                   <button
                     type="button"
                     onClick={() => changeBeads(rod, 1)}
-                    className="tactile-btn w-9 h-9 rounded-lg border-2 border-[#1E293B] bg-[#FAF9F6] text-[#1E293B] flex items-center justify-center"
+                    className="tactile-btn w-11 h-11 rounded-xl border-2 border-[#1E293B] bg-[#FAF9F6] text-[#1E293B] flex items-center justify-center"
                     aria-label={`Add bead to ${rodNames[rod]}`}
                   >
                     <Plus className="w-4 h-4" />
@@ -1061,7 +1061,7 @@ export const TileGraphBoard: React.FC<BoardEngineProps> = ({
                     soundFx.tap();
                     setShapeVals((prev) => ({ ...prev, [k]: Math.max(1, prev[k] - 1) }));
                   }}
-                  className="w-9 h-9 rounded-lg border border-slate-300 bg-[#FAF9F6] font-bold"
+                  className="tactile-btn w-11 h-11 rounded-xl border border-slate-300 bg-[#FAF9F6] font-bold"
                 >
                   −
                 </button>
@@ -1073,7 +1073,7 @@ export const TileGraphBoard: React.FC<BoardEngineProps> = ({
                     soundFx.tap();
                     setShapeVals((prev) => ({ ...prev, [k]: Math.min(12, prev[k] + 1) }));
                   }}
-                  className="w-9 h-9 rounded-lg border border-slate-300 bg-[#FAF9F6] font-bold"
+                  className="tactile-btn w-11 h-11 rounded-xl border border-slate-300 bg-[#FAF9F6] font-bold"
                 >
                   +
                 </button>
@@ -1121,7 +1121,7 @@ export const TileGraphBoard: React.FC<BoardEngineProps> = ({
   return (
     <div className="space-y-4">
       {renderDragGhost()}
-      <div className="max-w-xs mx-auto bg-[#FAF9F6] rounded-2xl border border-slate-200 p-4 space-y-2">
+      <div className="max-w-xs mx-auto bg-[#FAF9F6] rounded-2xl p-4 space-y-2">
         <div className="grid grid-cols-2 gap-2 text-center text-[11px] font-mono text-slate-500">
           <span>Tens ({tensSum})</span>
           <span>Units ({unitsSum})</span>

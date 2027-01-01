@@ -181,12 +181,25 @@ const WorksheetDiagram: React.FC<{ puzzle: StemPuzzle }> = ({ puzzle }) => {
 
   // 5. Crew Builder (#18, #23, #29, #35, #44, #66, #70, #73, #79)
   if (m === 'crew_builder') {
-    const itemA = puzzle.config.itemA as { label?: string; unit?: number } | undefined;
-    const itemB = puzzle.config.itemB as { label?: string; unit?: number } | undefined;
-    const itemC = puzzle.config.itemC as { label?: string; unit?: number } | undefined;
-    const items = [itemA, itemB, itemC].filter(Boolean) as { label?: string; unit?: number }[];
+    const itemA = puzzle.config.itemA as { name?: string; unit?: string; value?: number } | undefined;
+    const itemB = puzzle.config.itemB as { name?: string; unit?: string; value?: number } | undefined;
+    const itemC = puzzle.config.itemC as { name?: string; unit?: string; value?: number } | undefined;
+    const items = [itemA, itemB, itemC].filter(Boolean) as {
+      name?: string;
+      unit?: string;
+      value?: number;
+    }[];
     const totalTarget = puzzle.config.targetTotal as number | undefined;
-    const unitName = String(puzzle.config.unitName ?? 'total');
+    const formatMoney = Boolean(puzzle.config.formatMoney);
+    const exactTotalCount = puzzle.config.exactTotalCount as number | undefined;
+    const unitName = String(puzzle.config.unitName ?? puzzle.config.totalLabel ?? 'total');
+    const targetText =
+      typeof totalTarget === 'number'
+        ? formatMoney
+          ? `£${(totalTarget / 100).toFixed(2)}`
+          : `${totalTarget} ${unitName}`
+        : `? ${unitName}`;
+
     return (
       <div className="space-y-2 py-1">
         <table className="mx-auto border-collapse text-xs text-center font-mono">
@@ -194,12 +207,17 @@ const WorksheetDiagram: React.FC<{ puzzle: StemPuzzle }> = ({ puzzle }) => {
             <tr>
               {items.map((it, i) => (
                 <th key={i} className="px-3 py-1.5 border border-slate-900 font-sans font-bold">
-                  {it.label ?? `Item ${i + 1}`}
-                  {typeof it.unit === 'number' ? ` (${it.unit})` : ''}
+                  {it.name ?? `Item ${i + 1}`}
+                  {it.unit
+                    ? ` (${it.unit})`
+                    : typeof it.value === 'number'
+                      ? ` (${it.value})`
+                      : ''}
                 </th>
               ))}
               <th className="px-3 py-1.5 border border-slate-900 font-sans font-bold">
-                Target ({totalTarget ?? '?'} {unitName})
+                Target ({targetText}
+                {exactTotalCount ? ` · ${exactTotalCount} items` : ''})
               </th>
             </tr>
           </thead>
@@ -221,22 +239,38 @@ const WorksheetDiagram: React.FC<{ puzzle: StemPuzzle }> = ({ puzzle }) => {
   // 6. Partition Scale (#10, #31, #39)
   if (m === 'partition_scale') {
     const labels =
-      (puzzle.config.bucketLabels as string[] | undefined) ??
+      (puzzle.config.buckets as string[] | undefined) ??
       (mode === 'cats' ? ['Cat 1', 'Cat 2', 'Cat 3'] : ['Group 1', 'Group 2', 'Group 3']);
     const total = puzzle.config.total as number | undefined;
+    const itemLabel = String(puzzle.config.itemLabel ?? '');
+    const pairs = puzzle.config.pairs as { label: string; target: number }[] | undefined;
+
     return (
-      <div className="space-y-1.5 py-1">
+      <div className="space-y-2 py-1">
         <div className="flex items-center justify-center gap-4">
           {labels.map((lbl) => (
             <div key={lbl} className="w-24 py-2.5 rounded-xl border-2 border-slate-900 text-center">
               <div className="text-[11px] font-bold text-slate-900">{lbl}</div>
-              <div className="font-mono text-sm text-slate-500 mt-1">_____</div>
+              <div className="font-mono text-sm text-slate-500 mt-1">
+                {mode === 'cats' ? '___ kg' : '_____'}
+              </div>
             </div>
           ))}
         </div>
         {typeof total === 'number' && (
           <div className="text-center font-mono text-[11px] text-slate-700">
-            Total across all {labels.length}: <strong>{total}</strong>
+            Total across all {labels.length}: <strong>{total}{itemLabel ? ` ${itemLabel}` : ''}</strong>
+            {puzzle.config.parity === 'odd' ? ' (odd numbers only)' : ''}
+            {puzzle.config.mustBeDistinct ? ' · all different' : ''}
+          </div>
+        )}
+        {pairs && pairs.length > 0 && (
+          <div className="flex flex-wrap items-center justify-center gap-3 text-[11px] font-mono text-slate-800">
+            {pairs.map((pr) => (
+              <span key={pr.label} className="px-2.5 py-1 rounded border border-slate-900 font-bold">
+                {pr.label} = {pr.target} kg
+              </span>
+            ))}
           </div>
         )}
       </div>
@@ -289,18 +323,36 @@ const WorksheetDiagram: React.FC<{ puzzle: StemPuzzle }> = ({ puzzle }) => {
   // 8. Balance Bars (#7, #34, #45, #57, #67)
   if (m === 'balance_bars') {
     if (mode === 'gold_bars') {
-      const piles = [10, 6, 5, 3];
+      const piles = (puzzle.config.initialPiles as number[] | undefined) ?? [9, 6, 4, 1];
+      const targetHeight = Number(puzzle.config.targetHeight ?? 5);
       return (
-        <svg viewBox="0 0 280 96" className="w-64 h-24 mx-auto">
-          <line x1="12" y1="34" x2="268" y2="34" stroke="#0F172A" strokeWidth="1.4" strokeDasharray="4 3" />
-          <text x="268" y="29" textAnchor="end" fontSize="9" fontFamily="JetBrains Mono, monospace" fill="#475569">Equal height = 6</text>
+        <svg viewBox="0 0 280 98" className="w-64 h-24 mx-auto">
+          <line
+            x1="12"
+            y1={82 - targetHeight * 7}
+            x2="268"
+            y2={82 - targetHeight * 7}
+            stroke="#0F172A"
+            strokeWidth="1.4"
+            strokeDasharray="4 3"
+          />
+          <text
+            x="268"
+            y={82 - targetHeight * 7 - 5}
+            textAnchor="end"
+            fontSize="9"
+            fontFamily="JetBrains Mono, monospace"
+            fill="#475569"
+          >
+            Equal height = {targetHeight}
+          </text>
           {piles.map((cnt, i) => {
             const x = 28 + i * 62;
             const h = cnt * 7;
             return (
               <g key={i}>
                 <rect x={x} y={82 - h} width="38" height={h} fill="#FFFFFF" stroke="#0F172A" strokeWidth="2" />
-                <text x={x + 19} y="94" textAnchor="middle" fontSize="11" fontWeight="700" fontFamily="JetBrains Mono, monospace" fill="#0F172A">
+                <text x={x + 19} y="95" textAnchor="middle" fontSize="11" fontWeight="700" fontFamily="JetBrains Mono, monospace" fill="#0F172A">
                   {cnt}
                 </text>
               </g>
@@ -311,57 +363,82 @@ const WorksheetDiagram: React.FC<{ puzzle: StemPuzzle }> = ({ puzzle }) => {
     }
     if (mode === 'esmerelda_coins') {
       return (
-        <div className="flex items-center justify-center gap-3 py-1">
-          {['Purse 1', 'Purse 2 (+2)', 'Purse 3 (+2)', 'Purse 4 (+2)'].map((lbl) => (
-            <div key={lbl} className="px-2.5 py-2 rounded-xl border-2 border-slate-900 text-center">
-              <div className="text-[10px] font-bold">{lbl}</div>
-              <div className="font-mono text-xs text-slate-600 mt-1">£___</div>
-            </div>
-          ))}
+        <div className="space-y-2 py-1">
+          <div className="flex items-center justify-center gap-3">
+            {['Pile 1', 'Pile 2', 'Pile 3', 'Pile 4'].map((lbl) => (
+              <div key={lbl} className="w-20 py-2 rounded-xl border-2 border-slate-900 text-center">
+                <div className="text-[10px] font-bold">{lbl}</div>
+                <div className="font-mono text-xs text-slate-600 mt-1">___ coins</div>
+              </div>
+            ))}
+          </div>
+          <div className="text-center font-mono text-[10.5px] text-slate-800">
+            Total = 20 · P1 + P2 = 11 · P2 + P3 = 8 · P3 + P4 = 9 · P1 = P2 + 1
+          </div>
         </div>
       );
     }
     if (mode === 'sandcastles') {
       return (
-        <svg viewBox="0 0 290 92" className="w-72 h-24 mx-auto">
-          {[32, 46, 60, 74].map((h, i) => {
-            const x = 22 + i * 68;
-            return (
-              <g key={i}>
-                <path
-                  d={`M ${x} 82 L ${x + 5} ${82 - h} H ${x + 15} V ${88 - h} H ${x + 25} V ${82 - h} H ${x + 35} L ${x + 40} 82 Z`}
-                  fill="#FFFFFF"
-                  stroke="#0F172A"
-                  strokeWidth="2"
-                />
-                <text x={x + 20} y="75" textAnchor="middle" fontSize="10" fontFamily="JetBrains Mono, monospace" fill="#0F172A">
-                  ___cm
-                </text>
-              </g>
-            );
-          })}
-        </svg>
+        <div className="space-y-1 py-1">
+          <svg viewBox="0 0 320 92" className="w-full max-w-xs h-24 mx-auto">
+            {[74, 62, 50, 38, 26].map((h, i) => {
+              const x = 14 + i * 62;
+              return (
+                <g key={i}>
+                  <path
+                    d={`M ${x} 76 L ${x + 4} ${76 - h} H ${x + 13} V ${82 - h} H ${x + 23} V ${76 - h} H ${x + 32} L ${x + 36} 76 Z`}
+                    fill="#FFFFFF"
+                    stroke="#0F172A"
+                    strokeWidth="1.9"
+                  />
+                  <text x={x + 18} y="89" textAnchor="middle" fontSize="9.5" fontWeight="700" fontFamily="JetBrains Mono, monospace" fill="#0F172A">
+                    Day {i + 1}
+                  </text>
+                </g>
+              );
+            })}
+          </svg>
+          <div className="text-center font-mono text-[10.5px] text-slate-700">
+            5 days · Drops by 4 each day · Total = 80 sandcastles
+          </div>
+        </div>
       );
     }
     if (mode === 'presents') {
       return (
-        <div className="flex flex-wrap items-center justify-center gap-4 py-1 text-xs font-mono">
-          {['A + B = 5 kg', 'B + C = 7 kg', 'A + C = 6 kg'].map((eq) => (
-            <div key={eq} className="px-3 py-2 rounded-lg border-2 border-slate-900 font-bold">
-              {eq}
-            </div>
-          ))}
+        <div className="space-y-2 py-1">
+          <div className="flex items-center justify-center gap-2.5">
+            {['A', 'B', 'C', 'D', 'E'].map((ltr) => (
+              <div key={ltr} className="w-14 py-1.5 rounded-lg border-2 border-slate-900 text-center font-mono text-xs">
+                <div className="font-bold">{ltr}</div>
+                <div className="text-slate-600">£___</div>
+              </div>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2 text-[11px] font-mono">
+            {['A+B = £6', 'B+C = £10', 'C+D = £7', 'D+E = £9', 'All 5 = £21'].map((eq) => (
+              <span key={eq} className="px-2 py-0.5 rounded border border-slate-900 font-bold">
+                {eq}
+              </span>
+            ))}
+          </div>
         </div>
       );
     }
     if (mode === 'francos_cafe') {
       return (
-        <div className="flex flex-wrap items-center justify-center gap-4 py-1 text-xs font-mono">
-          {['Coffee + Sandwich = £3.50', 'Sandwich + Cake = £4.20', 'Coffee + Cake = £2.70'].map((eq) => (
-            <div key={eq} className="px-3 py-1.5 rounded-lg border-2 border-slate-900 font-bold">
-              {eq}
-            </div>
-          ))}
+        <div className="space-y-2 py-1">
+          <div className="flex flex-wrap items-center justify-center gap-3 text-xs font-mono">
+            {['Curry + Tea = £5.00', 'Curry + Pudding = £6.50', 'Tea + Pudding = £4.50'].map((eq) => (
+              <div key={eq} className="px-3 py-1.5 rounded-lg border-2 border-slate-900 font-bold">
+                {eq}
+              </div>
+            ))}
+          </div>
+          <div className="text-center font-mono text-[11px] text-slate-700">
+            Curry = £_____ · Tea = £_____ · Pudding = £_____
+          </div>
         </div>
       );
     }
@@ -370,43 +447,85 @@ const WorksheetDiagram: React.FC<{ puzzle: StemPuzzle }> = ({ puzzle }) => {
   // 9. Logic Sim — all 10 modes (#19, #22, #36, #41, #46, #48, #51, #69, #74, #75)
   if (m === 'logic_sim') {
     if (mode === 'coloured_shapes') {
+      const shapes = (puzzle.config.shapes as string[] | undefined) ?? ['Square', 'Circle', 'Triangle', 'Diamond'];
+      const clues = (puzzle.config.clues as string[] | undefined) ?? [];
       return (
-        <div className="flex items-center justify-center gap-5 py-1.5">
-          {[1, 2, 3, 4].map((slot) => (
-            <div key={slot} className="flex flex-col items-center gap-1">
-              <div className="w-12 h-12 rounded-lg border-2 border-slate-900" />
-              <span className="font-mono text-[10px] font-bold">Spot {slot}</span>
+        <div className="space-y-2 py-1">
+          <div className="flex items-center justify-center gap-5">
+            {shapes.map((sh) => (
+              <div key={sh} className="flex flex-col items-center gap-1">
+                <svg width="46" height="46" viewBox="0 0 48 48">
+                  {sh === 'Square' && <rect x="6" y="6" width="36" height="36" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2.2" />}
+                  {sh === 'Circle' && <circle cx="24" cy="24" r="18" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2.2" />}
+                  {sh === 'Triangle' && <polygon points="24,6 42,40 6,40" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2.2" />}
+                  {sh === 'Diamond' && <polygon points="24,4 44,24 24,44 4,24" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2.2" />}
+                </svg>
+                <span className="font-mono text-[10px] font-bold">{sh}</span>
+                <span className="font-mono text-[10px] text-slate-500">____</span>
+              </div>
+            ))}
+          </div>
+          {clues.length > 0 && (
+            <div className="text-[11px] text-slate-800 space-y-0.5 max-w-md mx-auto">
+              {clues.map((c, i) => (
+                <div key={i}>{c}</div>
+              ))}
             </div>
-          ))}
+          )}
         </div>
       );
     }
     if (mode === 'tree_stars') {
+      const starPts = (cx: number, cy: number) =>
+        `${cx},${cy - 8} ${cx + 2.4},${cy - 2.4} ${cx + 8},${cy - 2.4} ${cx + 3.4},${cy + 1.4} ${cx + 5},${cy + 7} ${cx},${cy + 3.6} ${cx - 5},${cy + 7} ${cx - 3.4},${cy + 1.4} ${cx - 8},${cy - 2.4} ${cx - 2.4},${cy - 2.4}`;
       return (
-        <svg viewBox="0 0 260 105" className="w-60 h-24 mx-auto">
-          <polygon points="130,8 88,42 172,42" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2" />
-          <polygon points="130,30 74,68 186,68" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2" />
-          <polygon points="130,54 60,92 200,92" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2" />
-          <rect x="120" y="92" width="20" height="10" fill="#0F172A" />
-          <circle cx="130" cy="30" r="6" fill="#FFFFFF" stroke="#0F172A" strokeWidth="1.6" />
-          <circle cx="110" cy="56" r="6" fill="#FFFFFF" stroke="#0F172A" strokeWidth="1.6" />
-          <circle cx="150" cy="56" r="6" fill="#FFFFFF" stroke="#0F172A" strokeWidth="1.6" />
-        </svg>
+        <div className="space-y-1 py-1">
+          <svg viewBox="0 0 260 112" className="w-60 h-26 mx-auto">
+            <polygon points="130,10 88,44 172,44" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2" />
+            <polygon points="130,32 74,70 186,70" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2" />
+            <polygon points="130,56 60,96 200,96" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2" />
+            <rect x="120" y="96" width="20" height="10" fill="#0F172A" />
+            {[
+              { x: 130, y: 29, l: '1' },
+              { x: 106, y: 58, l: '2' },
+              { x: 154, y: 58, l: '3' },
+              { x: 130, y: 82, l: '4' },
+            ].map((s) => (
+              <polygon key={s.l} points={starPts(s.x, s.y)} fill="#FFFFFF" stroke="#0F172A" strokeWidth="1.7" />
+            ))}
+          </svg>
+          <div className="text-center font-mono text-[10.5px] text-slate-700">
+            4 stars (Top, Left, Right, Bottom) — colour each Red (R) or Yellow (Y)
+          </div>
+        </div>
       );
     }
     if (mode === 'jewel_split') {
-      const gems = [2, 3, 5, 6, 8];
+      const gems = [
+        { name: 'Ruby', code: 'R' },
+        { name: 'Diamond', code: 'D' },
+        { name: 'Emerald', code: 'E' },
+      ];
       return (
-        <div className="flex items-center justify-center gap-3 py-1.5">
-          {gems.map((v) => (
-            <svg key={v} width="46" height="42" viewBox="0 0 56 50">
-              <polygon points="14,6 42,6 52,20 28,46 4,20" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2.2" />
-              <line x1="4" y1="20" x2="52" y2="20" stroke="#0F172A" strokeWidth="1.4" />
-              <text x="28" y="34" textAnchor="middle" fontSize="14" fontWeight="700" fontFamily="JetBrains Mono, monospace" fill="#0F172A">
-                {v}
-              </text>
-            </svg>
-          ))}
+        <div className="space-y-2 py-1">
+          <div className="flex items-center justify-center gap-5">
+            {gems.map((g) => (
+              <div key={g.name} className="flex flex-col items-center gap-0.5">
+                <svg width="46" height="42" viewBox="0 0 56 50">
+                  <polygon points="14,6 42,6 52,20 28,46 4,20" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2.2" />
+                  <line x1="4" y1="20" x2="52" y2="20" stroke="#0F172A" strokeWidth="1.4" />
+                  <text x="28" y="34" textAnchor="middle" fontSize="13" fontWeight="700" fontFamily="JetBrains Mono, monospace" fill="#0F172A">
+                    {g.code}
+                  </text>
+                </svg>
+                <span className="text-[10px] font-bold text-slate-800">{g.name}</span>
+              </div>
+            ))}
+          </div>
+          <div className="flex items-center justify-center gap-4 text-[11px] font-mono">
+            <span className="px-3 py-1 rounded border-2 border-slate-900">Jed’s Chest: _________</span>
+            <span className="px-3 py-1 rounded border-2 border-slate-900">Jake’s Chest: _________</span>
+          </div>
         </div>
       );
     }
@@ -446,90 +565,120 @@ const WorksheetDiagram: React.FC<{ puzzle: StemPuzzle }> = ({ puzzle }) => {
     }
     if (mode === 'river_boat') {
       return (
-        <svg viewBox="0 0 320 88" className="w-full max-w-sm h-20 mx-auto">
-          <rect x="6" y="12" width="84" height="64" rx="6" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2" />
-          <text x="48" y="34" textAnchor="middle" fontSize="10" fontWeight="700" fill="#0F172A">West Bank</text>
-          <text x="48" y="54" textAnchor="middle" fontSize="9.5" fontFamily="JetBrains Mono, monospace" fill="#334155">100 · 50 · 50kg</text>
-          <path d="M 102 68 Q 130 60 160 68 T 218 68" fill="none" stroke="#0F172A" strokeWidth="1.8" />
-          <path d="M 128 52 L 138 64 H 182 L 192 52 Z" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2" />
-          <text x="160" y="45" textAnchor="middle" fontSize="9" fontWeight="700" fill="#0F172A">Boat ≤ 100kg</text>
-          <rect x="230" y="12" width="84" height="64" rx="6" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2" />
-          <text x="272" y="48" textAnchor="middle" fontSize="10" fontWeight="700" fill="#0F172A">East Bank</text>
+        <svg viewBox="0 0 330 92" className="w-full max-w-sm h-22 mx-auto">
+          <rect x="6" y="12" width="90" height="68" rx="6" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2" />
+          <text x="51" y="34" textAnchor="middle" fontSize="10" fontWeight="700" fill="#0F172A">West Bank</text>
+          <text x="51" y="51" textAnchor="middle" fontSize="9.5" fontFamily="JetBrains Mono, monospace" fill="#334155">2 Women</text>
+          <text x="51" y="65" textAnchor="middle" fontSize="9.5" fontFamily="JetBrains Mono, monospace" fill="#334155">2 Men</text>
+          <path d="M 106 72 Q 134 64 165 72 T 224 72" fill="none" stroke="#0F172A" strokeWidth="1.8" />
+          <path d="M 132 56 L 142 68 H 188 L 198 56 Z" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2" />
+          <text x="165" y="36" textAnchor="middle" fontSize="8.8" fontWeight="700" fill="#0F172A">Boat holds:</text>
+          <text x="165" y="48" textAnchor="middle" fontSize="8.5" fontFamily="JetBrains Mono, monospace" fill="#334155">1 Man OR 2 Women</text>
+          <rect x="234" y="12" width="90" height="68" rx="6" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2" />
+          <text x="279" y="48" textAnchor="middle" fontSize="10" fontWeight="700" fill="#0F172A">East Bank</text>
         </svg>
       );
     }
     if (mode === 'knight_seats') {
       return (
-        <div className="flex items-center justify-center gap-4 py-1.5">
-          {[1, 2, 3, 4].map((seat) => (
-            <div key={seat} className="w-16 py-2 rounded-t-xl border-2 border-slate-900 text-center">
-              <div className="text-[10px] font-bold">Throne {seat}</div>
-              <div className="font-mono text-xs text-slate-500 mt-1">____</div>
-            </div>
-          ))}
+        <div className="space-y-1.5 py-1">
+          <div className="flex items-center justify-center gap-4">
+            {[1, 2, 3].map((seat) => (
+              <div key={seat} className="w-20 py-2 rounded-t-xl border-2 border-slate-900 text-center">
+                <div className="text-[10px] font-bold">Throne {seat}</div>
+                <div className="font-mono text-xs text-slate-500 mt-1">______</div>
+              </div>
+            ))}
+          </div>
+          <div className="text-center font-mono text-[10.5px] text-slate-700">
+            Knights to seat in all orders: Sir Al · Sir Bo · Sir Cy
+          </div>
         </div>
       );
     }
     if (mode === 'lighthouses') {
       return (
-        <svg viewBox="0 0 320 76" className="w-full max-w-sm h-20 mx-auto">
-          <line x1="20" y1="42" x2="300" y2="42" stroke="#0F172A" strokeWidth="2" />
-          {[0, 3, 6, 9, 12, 15, 18, 21, 24].map((t, i) => {
-            const x = 20 + i * 35;
+        <svg viewBox="0 0 330 82" className="w-full max-w-sm h-20 mx-auto">
+          <text x="165" y="16" textAnchor="middle" fontSize="9.8" fontWeight="700" fill="#0F172A">
+            Lighthouse A: every 6s · Lighthouse B: every 8s · Lighthouse C: every 10s
+          </text>
+          <line x1="20" y1="48" x2="310" y2="48" stroke="#0F172A" strokeWidth="2" />
+          {[0, 20, 40, 60, 80, 100, 120].map((t, i) => {
+            const x = 20 + i * (290 / 6);
             return (
               <g key={t}>
-                <line x1={x} y1="35" x2={x} y2="49" stroke="#0F172A" strokeWidth="1.8" />
-                <text x={x} y="64" textAnchor="middle" fontSize="9.5" fontFamily="JetBrains Mono, monospace" fill="#0F172A">
+                <line x1={x} y1="40" x2={x} y2="56" stroke="#0F172A" strokeWidth="1.8" />
+                <text x={x} y="71" textAnchor="middle" fontSize="9.5" fontFamily="JetBrains Mono, monospace" fill="#0F172A">
                   {t}s
                 </text>
               </g>
             );
           })}
-          <text x="20" y="20" fontSize="10" fontWeight="700" fill="#0F172A">Mark Lighthouse A flashes above &amp; B flashes below:</text>
         </svg>
       );
     }
     if (mode === 'coin_table') {
       return (
-        <div className="flex items-center justify-center gap-3 py-1.5">
-          {['H', 'H', 'T', 'H', 'T', 'T'].map((face, i) => (
-            <div key={i} className="w-10 h-10 rounded-full border-2 border-slate-900 flex items-center justify-center font-mono text-sm font-bold">
-              {face}
-            </div>
-          ))}
+        <div className="space-y-2 py-1 text-center font-mono text-xs">
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <span className="px-3 py-1.5 rounded-lg border-2 border-slate-900 font-bold">
+              Start: ½ Heads · ½ Tails
+            </span>
+            <span>→</span>
+            <span className="px-3 py-1.5 rounded-lg border-2 border-slate-900 font-bold">
+              Flip 2 Tails → Heads
+            </span>
+            <span>→</span>
+            <span className="px-3 py-1.5 rounded-lg border-2 border-slate-900 font-bold">
+              Now: ⅔ Heads
+            </span>
+          </div>
+          <div className="text-[11px] text-slate-700">
+            Total coins on the table = _______ (must divide evenly by 2 and by 3!)
+          </div>
         </div>
       );
     }
     if (mode === 'tennis_logic') {
       return (
-        <svg viewBox="0 0 260 84" className="w-60 h-20 mx-auto">
-          <rect x="16" y="10" width="228" height="64" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2.2" />
-          <line x1="130" y1="6" x2="130" y2="78" stroke="#0F172A" strokeWidth="2.2" strokeDasharray="4 3" />
-          <text x="72" y="34" textAnchor="middle" fontSize="10" fontWeight="700" fill="#0F172A">Pair 1</text>
-          <text x="72" y="54" textAnchor="middle" fontSize="10" fontFamily="JetBrains Mono, monospace" fill="#475569">____ &amp; ____</text>
-          <text x="188" y="34" textAnchor="middle" fontSize="10" fontWeight="700" fill="#0F172A">Pair 2</text>
-          <text x="188" y="54" textAnchor="middle" fontSize="10" fontFamily="JetBrains Mono, monospace" fill="#475569">____ &amp; ____</text>
-        </svg>
+        <div className="space-y-1.5 py-1">
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            {['Sam', 'Ben', 'Jo', 'Mia'].map((name) => (
+              <div key={name} className="w-24 py-2 rounded-xl border-2 border-slate-900 text-center">
+                <div className="text-xs font-bold text-slate-900">{name}</div>
+                <div className="text-[10px] font-mono text-slate-700 mt-1">☐ Plays &nbsp; ☐ Out</div>
+              </div>
+            ))}
+          </div>
+          <div className="text-center font-mono text-[10.5px] text-slate-700">
+            Check every IF…THEN clue in the story to see who plays tennis!
+          </div>
+        </div>
       );
     }
     if (mode === 'bus_routes') {
+      const nodes = [
+        { id: 'A', x: 34, y: 54 },
+        { id: 'B', x: 108, y: 20 },
+        { id: 'C', x: 192, y: 20 },
+        { id: 'D', x: 266, y: 54 },
+        { id: 'E', x: 108, y: 88 },
+        { id: 'F', x: 192, y: 88 },
+      ];
+      const edges: [string, string][] = [
+        ['A', 'B'], ['B', 'C'], ['C', 'D'], ['D', 'F'], ['F', 'E'], ['E', 'A'], ['B', 'E'], ['C', 'F'],
+      ];
+      const byId = Object.fromEntries(nodes.map((n) => [n.id, n]));
       return (
-        <svg viewBox="0 0 280 108" className="w-64 h-24 mx-auto">
-          <line x1="48" y1="54" x2="140" y2="20" stroke="#0F172A" strokeWidth="2" />
-          <line x1="140" y1="20" x2="232" y2="54" stroke="#0F172A" strokeWidth="2" />
-          <line x1="48" y1="54" x2="140" y2="88" stroke="#0F172A" strokeWidth="2" />
-          <line x1="140" y1="88" x2="232" y2="54" stroke="#0F172A" strokeWidth="2" />
-          <line x1="140" y1="20" x2="140" y2="88" stroke="#0F172A" strokeWidth="1.6" strokeDasharray="4 3" />
-          {[
-            { x: 48, y: 54, t: 'A' },
-            { x: 140, y: 20, t: 'B' },
-            { x: 232, y: 54, t: 'C' },
-            { x: 140, y: 88, t: 'D' },
-          ].map((v) => (
-            <g key={v.t}>
+        <svg viewBox="0 0 300 108" className="w-72 h-24 mx-auto">
+          {edges.map(([u, v], i) => (
+            <line key={i} x1={byId[u].x} y1={byId[u].y} x2={byId[v].x} y2={byId[v].y} stroke="#0F172A" strokeWidth="2" />
+          ))}
+          {nodes.map((v) => (
+            <g key={v.id}>
               <circle cx={v.x} cy={v.y} r="13" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2" />
               <text x={v.x} y={v.y + 4} textAnchor="middle" fontSize="11" fontWeight="700" fontFamily="JetBrains Mono, monospace" fill="#0F172A">
-                {v.t}
+                {v.id}
               </text>
             </g>
           ))}
@@ -542,74 +691,102 @@ const WorksheetDiagram: React.FC<{ puzzle: StemPuzzle }> = ({ puzzle }) => {
   if (m === 'math_workbench') {
     if (mode === 'fair_coins') {
       return (
-        <div className="flex items-center justify-center gap-3 py-1.5 font-mono text-sm font-bold">
-          <div className="w-12 h-12 rounded-full border-2 border-slate-900 flex items-center justify-center">___p</div>
-          <span>+</span>
-          <div className="w-12 h-12 rounded-full border-2 border-slate-900 flex items-center justify-center">___p</div>
-          <span>+</span>
-          <div className="w-12 h-12 rounded-full border-2 border-slate-900 flex items-center justify-center">___p</div>
-          <span>= 15p</span>
+        <div className="space-y-2 py-1">
+          <div className="flex items-center justify-center gap-2.5 font-mono text-xs font-bold">
+            <span className="font-sans text-slate-700">Pick ANY 3 coins:</span>
+            {[1, 2, 5, 10].map((c) => (
+              <span key={c} className="w-9 h-9 rounded-full border-2 border-slate-900 flex items-center justify-center">
+                {c}p
+              </span>
+            ))}
+          </div>
+          <div className="grid grid-cols-10 gap-1 max-w-md mx-auto font-mono text-[10px] font-bold">
+            {Array.from({ length: 19 }, (_, i) => i + 1).map((amt) => (
+              <div key={amt} className="h-7 border border-slate-900 flex items-center justify-center">
+                {amt}p
+              </div>
+            ))}
+          </div>
+          <div className="text-center font-mono text-[10px] text-slate-600">
+            Cross off amounts you CAN make with 3 coins · Circle the 5 IMPOSSIBLE amounts!
+          </div>
         </div>
       );
     }
     if (mode === 'stickers') {
       return (
-        <svg viewBox="0 0 280 78" className="w-64 h-20 mx-auto">
-          <polygon points="140,42 128,68 152,68" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2" />
-          <line x1="36" y1="40" x2="244" y2="40" stroke="#0F172A" strokeWidth="2.6" />
-          <rect x="40" y="16" width="84" height="22" rx="4" fill="#FFFFFF" stroke="#0F172A" strokeWidth="1.8" />
-          <text x="82" y="31" textAnchor="middle" fontSize="10" fontWeight="700" fontFamily="JetBrains Mono, monospace" fill="#0F172A">Left Pan</text>
-          <rect x="156" y="16" width="84" height="22" rx="4" fill="#FFFFFF" stroke="#0F172A" strokeWidth="1.8" />
-          <text x="198" y="31" textAnchor="middle" fontSize="10" fontWeight="700" fontFamily="JetBrains Mono, monospace" fill="#0F172A">Right Pan</text>
+        <svg viewBox="0 0 300 84" className="w-72 h-20 mx-auto">
+          <polygon points="150,46 138,72 162,72" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2" />
+          <line x1="28" y1="44" x2="272" y2="44" stroke="#0F172A" strokeWidth="2.6" />
+          <rect x="24" y="14" width="110" height="26" rx="4" fill="#FFFFFF" stroke="#0F172A" strokeWidth="1.8" />
+          <text x="79" y="31" textAnchor="middle" fontSize="9.5" fontWeight="700" fontFamily="JetBrains Mono, monospace" fill="#0F172A">
+            Sam: 3 sheets + 4★
+          </text>
+          <rect x="166" y="14" width="114" height="26" rx="4" fill="#FFFFFF" stroke="#0F172A" strokeWidth="1.8" />
+          <text x="223" y="31" textAnchor="middle" fontSize="9.5" fontWeight="700" fontFamily="JetBrains Mono, monospace" fill="#0F172A">
+            Maya: 2 sheets + 12★
+          </text>
         </svg>
       );
     }
     if (mode === 'boot_sizes') {
       return (
-        <table className="mx-auto border-collapse text-xs font-mono text-center">
-          <thead>
-            <tr>
-              <th className="px-3 py-1 border border-slate-900">Foot (cm)</th>
-              <th className="px-3 py-1 border border-slate-900">18</th>
-              <th className="px-3 py-1 border border-slate-900">20</th>
-              <th className="px-3 py-1 border border-slate-900">22</th>
-              <th className="px-3 py-1 border border-slate-900">24</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td className="px-3 py-1 border border-slate-900 font-bold">Boot Size</td>
-              <td className="px-3 py-1 border border-slate-900" />
-              <td className="px-3 py-1 border border-slate-900" />
-              <td className="px-3 py-1 border border-slate-900" />
-              <td className="px-3 py-1 border border-slate-900" />
-            </tr>
-          </tbody>
-        </table>
+        <div className="space-y-2 py-1 max-w-sm mx-auto">
+          <div className="space-y-1.5 font-mono text-xs">
+            <div className="flex items-center gap-2">
+              <span className="w-24 font-sans font-bold text-right">Little Boot:</span>
+              <div className="h-5 w-16 border-2 border-slate-900 flex items-center justify-center font-bold">2 units</div>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="w-24 font-sans font-bold text-right">Middle Boot:</span>
+              <div className="h-5 w-24 border-2 border-slate-900 flex items-center justify-center font-bold">3 units</div>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="w-24 font-sans font-bold text-right">Big Boot:</span>
+              <div className="h-5 w-40 border-2 border-slate-900 flex items-center justify-center font-bold">5 units</div>
+            </div>
+          </div>
+          <div className="text-center font-mono text-[10.5px] text-slate-700">
+            2 Big + 1 Little = ____ Middle · 2 Big + 2 Middle = ____ Little
+          </div>
+        </div>
       );
     }
     if (mode === 'ski_lift') {
+      const chairA = Number(puzzle.config.chairA ?? 10);
+      const chairB = Number(puzzle.config.chairB ?? 100);
       return (
         <svg viewBox="0 0 260 96" className="w-60 h-24 mx-auto">
           <ellipse cx="130" cy="48" rx="95" ry="34" fill="none" stroke="#0F172A" strokeWidth="2.2" strokeDasharray="5 3" />
-          <circle cx="130" cy="14" r="13" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2" />
-          <text x="130" y="18" textAnchor="middle" fontSize="10" fontWeight="700" fontFamily="JetBrains Mono, monospace" fill="#0F172A">14</text>
-          <circle cx="130" cy="82" r="13" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2" />
-          <text x="130" y="86" textAnchor="middle" fontSize="10" fontWeight="700" fontFamily="JetBrains Mono, monospace" fill="#0F172A">42</text>
-          <line x1="130" y1="27" x2="130" y2="69" stroke="#0F172A" strokeWidth="1.4" strokeDasharray="3 3" />
+          <circle cx="130" cy="14" r="14" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2" />
+          <text x="130" y="18" textAnchor="middle" fontSize="9.5" fontWeight="700" fontFamily="JetBrains Mono, monospace" fill="#0F172A">
+            #{chairA}
+          </text>
+          <circle cx="130" cy="82" r="14" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2" />
+          <text x="130" y="86" textAnchor="middle" fontSize="9" fontWeight="700" fontFamily="JetBrains Mono, monospace" fill="#0F172A">
+            #{chairB}
+          </text>
+          <line x1="130" y1="28" x2="130" y2="68" stroke="#0F172A" strokeWidth="1.4" strokeDasharray="3 3" />
           <text x="130" y="52" textAnchor="middle" fontSize="9.5" fill="#475569">Opposite chairs</text>
         </svg>
       );
     }
     if (mode === 'jacks_book') {
+      const targetDigits = Number(puzzle.config.targetDigits ?? 555);
       return (
-        <svg viewBox="0 0 240 84" className="w-56 h-20 mx-auto">
-          <rect x="24" y="10" width="96" height="64" rx="4" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2.2" />
-          <rect x="120" y="10" width="96" height="64" rx="4" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2.2" />
-          <text x="72" y="42" textAnchor="middle" fontSize="11" fontFamily="JetBrains Mono, monospace" fill="#0F172A">Page ___</text>
-          <text x="168" y="42" textAnchor="middle" fontSize="11" fontFamily="JetBrains Mono, monospace" fill="#0F172A">Page ___</text>
-          <text x="120" y="65" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#475569">Sum = 157</text>
-        </svg>
+        <div className="space-y-1.5 py-1">
+          <svg viewBox="0 0 280 80" className="w-72 h-20 mx-auto">
+            <rect x="16" y="8" width="124" height="62" rx="4" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2.2" />
+            <rect x="140" y="8" width="124" height="62" rx="4" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2.2" />
+            <text x="78" y="30" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#0F172A">Pages 1–9: 9 digits</text>
+            <text x="78" y="50" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#0F172A">Pages 10–99: 180 digits</text>
+            <text x="202" y="30" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#0F172A">Pages 100–___:</text>
+            <text x="202" y="50" textAnchor="middle" fontSize="9.5" fontFamily="JetBrains Mono, monospace" fill="#334155">3 digits per page</text>
+          </svg>
+          <div className="text-center font-mono text-[11px] font-bold text-slate-800">
+            Total printed digits = {targetDigits} · Final page number = _______
+          </div>
+        </div>
       );
     }
     if (mode === 'flash_harry') {
@@ -617,19 +794,22 @@ const WorksheetDiagram: React.FC<{ puzzle: StemPuzzle }> = ({ puzzle }) => {
         <table className="mx-auto border-collapse text-xs font-mono text-center">
           <thead>
             <tr>
-              <th className="px-3 py-1 border border-slate-900">Day</th>
-              <th className="px-3 py-1 border border-slate-900">Start (£)</th>
-              <th className="px-3 py-1 border border-slate-900">Spent (£)</th>
-              <th className="px-3 py-1 border border-slate-900">Left (£)</th>
+              <th className="px-3 py-1 border border-slate-900">Saddle Deal</th>
+              <th className="px-3 py-1 border border-slate-900">Cash In / Out</th>
+              <th className="px-3 py-1 border border-slate-900">Cash Box (Start £500)</th>
             </tr>
           </thead>
           <tbody>
-            {[1, 2, 3, 4].map((d) => (
-              <tr key={d}>
-                <td className="px-3 py-1 border border-slate-900 font-bold">Day {d}</td>
-                <td className="px-3 py-1 border border-slate-900" />
-                <td className="px-3 py-1 border border-slate-900" />
-                <td className="px-3 py-1 border border-slate-900">{d === 4 ? '£0' : ''}</td>
+            {[
+              ['1. Buys saddle', '−£100'],
+              ['2. Sells saddle', '+£200'],
+              ['3. Buys back', '−£300'],
+              ['4. Sells again', '+£400'],
+            ].map(([deal, delta]) => (
+              <tr key={deal}>
+                <td className="px-3 py-1 border border-slate-900 font-sans font-bold text-left">{deal}</td>
+                <td className="px-3 py-1 border border-slate-900">{delta}</td>
+                <td className="px-3 py-1 border border-slate-900">£_____</td>
               </tr>
             ))}
           </tbody>
@@ -639,7 +819,7 @@ const WorksheetDiagram: React.FC<{ puzzle: StemPuzzle }> = ({ puzzle }) => {
     if (mode === 'age_riddles') {
       return (
         <div className="flex flex-wrap items-center justify-center gap-4 py-1 text-xs font-mono">
-          {['Person 1: ____ yrs', 'Person 2: ____ yrs', 'Person 3: ____ yrs'].map((lbl) => (
+          {['Grandpa: ____ yrs', 'Cousin Ben: ____ yrs', 'Little Maya: ____ yrs'].map((lbl) => (
             <div key={lbl} className="px-3 py-2 rounded-lg border-2 border-slate-900 font-bold">
               {lbl}
             </div>
@@ -652,23 +832,22 @@ const WorksheetDiagram: React.FC<{ puzzle: StemPuzzle }> = ({ puzzle }) => {
         <table className="mx-auto border-collapse text-xs font-mono text-center">
           <thead>
             <tr>
-              <th className="px-3 py-1 border border-slate-900">Pet</th>
-              <th className="px-3 py-1 border border-slate-900">Price</th>
-              <th className="px-3 py-1 border border-slate-900">How Many?</th>
-              <th className="px-3 py-1 border border-slate-900">Cost</th>
+              <th className="px-3 py-1 border border-slate-900">Sale</th>
+              <th className="px-3 py-1 border border-slate-900">Sold For</th>
+              <th className="px-3 py-1 border border-slate-900">Change</th>
+              <th className="px-3 py-1 border border-slate-900">Original Cost</th>
             </tr>
           </thead>
           <tbody>
             {[
-              ['Dog', '£10'],
-              ['Cat', '£3'],
-              ['Mouse', '50p'],
-            ].map(([pet, price]) => (
-              <tr key={pet}>
-                <td className="px-3 py-1 border border-slate-900 font-bold">{pet}</td>
-                <td className="px-3 py-1 border border-slate-900">{price}</td>
-                <td className="px-3 py-1 border border-slate-900" />
-                <td className="px-3 py-1 border border-slate-900" />
+              ['Item 1', '£60', '+20% profit'],
+              ['Item 2', '£60', '−20% loss'],
+            ].map(([item, sold, change]) => (
+              <tr key={item}>
+                <td className="px-3 py-1 border border-slate-900 font-sans font-bold">{item}</td>
+                <td className="px-3 py-1 border border-slate-900">{sold}</td>
+                <td className="px-3 py-1 border border-slate-900">{change}</td>
+                <td className="px-3 py-1 border border-slate-900">£_____</td>
               </tr>
             ))}
           </tbody>
@@ -677,13 +856,30 @@ const WorksheetDiagram: React.FC<{ puzzle: StemPuzzle }> = ({ puzzle }) => {
     }
     if (mode === 'slick_jim') {
       return (
-        <svg viewBox="0 0 280 72" className="w-64 h-18 mx-auto">
-          <circle cx="48" cy="36" r="24" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2.2" />
-          <line x1="48" y1="36" x2="48" y2="20" stroke="#0F172A" strokeWidth="2" />
-          <line x1="48" y1="36" x2="60" y2="40" stroke="#0F172A" strokeWidth="2" />
-          <text x="90" y="30" fontSize="10.5" fontWeight="700" fill="#0F172A">Real time vs Slow watch</text>
-          <text x="90" y="48" fontSize="10" fontFamily="JetBrains Mono, monospace" fill="#334155">1 real hr → _____ watch mins</text>
-        </svg>
+        <table className="mx-auto border-collapse text-xs font-mono text-center">
+          <thead>
+            <tr>
+              <th className="px-3 py-1 border border-slate-900">Shop Deal</th>
+              <th className="px-3 py-1 border border-slate-900">Option A</th>
+              <th className="px-3 py-1 border border-slate-900">Option B</th>
+              <th className="px-3 py-1 border border-slate-900">Better Value</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td className="px-3 py-1 border border-slate-900 font-sans font-bold">Crisps</td>
+              <td className="px-3 py-1 border border-slate-900">4 packs · £1.00</td>
+              <td className="px-3 py-1 border border-slate-900">5 packs · £1.20</td>
+              <td className="px-3 py-1 border border-slate-900">☐ A &nbsp; ☐ B</td>
+            </tr>
+            <tr>
+              <td className="px-3 py-1 border border-slate-900 font-sans font-bold">Cereal</td>
+              <td className="px-3 py-1 border border-slate-900">300g · £1.50</td>
+              <td className="px-3 py-1 border border-slate-900">500g · £2.40</td>
+              <td className="px-3 py-1 border border-slate-900">☐ A &nbsp; ☐ B</td>
+            </tr>
+          </tbody>
+        </table>
       );
     }
     if (mode === 'cola_bath') {
@@ -699,12 +895,19 @@ const WorksheetDiagram: React.FC<{ puzzle: StemPuzzle }> = ({ puzzle }) => {
     }
     if (mode === 'millennium') {
       return (
-        <svg viewBox="0 0 300 76" className="w-72 h-20 mx-auto">
-          <circle cx="44" cy="38" r="24" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2.2" />
-          <line x1="44" y1="38" x2="44" y2="21" stroke="#0F172A" strokeWidth="2.2" />
-          <line x1="44" y1="38" x2="57" y2="38" stroke="#0F172A" strokeWidth="2" />
-          <text x="84" y="28" fontSize="10" fontWeight="700" fontFamily="JetBrains Mono, monospace" fill="#0F172A">1,000,000 seconds =</text>
-          <text x="84" y="46" fontSize="10" fontFamily="JetBrains Mono, monospace" fill="#334155">____ days  ____ hrs  ____ mins</text>
+        <svg viewBox="0 0 320 82" className="w-76 h-20 mx-auto">
+          <circle cx="40" cy="40" r="24" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2.2" />
+          <line x1="40" y1="40" x2="40" y2="23" stroke="#0F172A" strokeWidth="2.2" />
+          <line x1="40" y1="40" x2="40" y2="28" stroke="#0F172A" strokeWidth="2" />
+          <text x="76" y="24" fontSize="9.5" fontWeight="700" fontFamily="JetBrains Mono, monospace" fill="#0F172A">
+            Start: 00:00:00 · 1 Jan 2000
+          </text>
+          <text x="76" y="44" fontSize="9.5" fontFamily="JetBrains Mono, monospace" fill="#334155">
+            +2,000 secs = ___:___:___ (1 Jan)
+          </text>
+          <text x="76" y="64" fontSize="9.5" fontFamily="JetBrains Mono, monospace" fill="#334155">
+            +2,000 mins = ___:___ (___ Jan)
+          </text>
         </svg>
       );
     }

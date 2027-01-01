@@ -509,7 +509,7 @@ export const GridLabBoard: React.FC<BoardEngineProps> = ({
             Restart
           </button>
         </div>
-        <svg viewBox="0 0 360 258" className="w-full max-w-md mx-auto h-auto select-none">
+        <svg viewBox="0 -6 360 264" className="w-full max-w-md mx-auto h-auto select-none">
           {/* Fluffy Giant's Cloud Castle at top */}
           <g aria-hidden="true">
             <path

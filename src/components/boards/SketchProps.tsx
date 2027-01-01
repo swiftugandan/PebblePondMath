@@ -309,21 +309,24 @@ export const MedievalThroneSvg: React.FC<{
   </svg>
 );
 
-export const GemstoneSvg: React.FC<{ value: number; owner: 'Jed' | 'Jake' }> = ({
-  value,
-  owner,
+export const GemstoneSvg: React.FC<{ gemType: 'Ruby' | 'Diamond' | 'Emerald' }> = ({
+  gemType,
 }) => {
-  const fill = owner === 'Jed' ? '#99F6E4' : '#BAE6FD';
-  const facet = owner === 'Jed' ? '#0D9488' : '#0284C7';
+  const palette =
+    gemType === 'Ruby'
+      ? { fill: '#FDA4AF', facet: '#E11D48', mark: 'R' }
+      : gemType === 'Diamond'
+        ? { fill: '#BAE6FD', facet: '#0284C7', mark: 'D' }
+        : { fill: '#99F6E4', facet: '#0D9488', mark: 'E' };
   return (
     <svg viewBox="0 0 72 64" className="w-16 h-14 mx-auto" aria-hidden="true">
-      <polygon points="18,10 54,10 66,26 36,58 6,26" fill={fill} stroke="#1E293B" strokeWidth="2.4" strokeLinejoin="round" />
+      <polygon points="18,10 54,10 66,26 36,58 6,26" fill={palette.fill} stroke="#1E293B" strokeWidth="2.4" strokeLinejoin="round" />
       <polygon points="18,10 54,10 46,26 26,26" fill="#FFFFFF" fillOpacity="0.6" stroke="#1E293B" strokeWidth="1.5" strokeLinejoin="round" />
       <line x1="6" y1="26" x2="66" y2="26" stroke="#1E293B" strokeWidth="1.8" />
-      <line x1="26" y1="26" x2="36" y2="58" stroke={facet} strokeWidth="1.6" />
-      <line x1="46" y1="26" x2="36" y2="58" stroke={facet} strokeWidth="1.6" />
+      <line x1="26" y1="26" x2="36" y2="58" stroke={palette.facet} strokeWidth="1.6" />
+      <line x1="46" y1="26" x2="36" y2="58" stroke={palette.facet} strokeWidth="1.6" />
       <text x="36" y="42" textAnchor="middle" fontSize="14" fontWeight="800" fill="#1E293B" fontFamily="JetBrains Mono, monospace">
-        {value}
+        {palette.mark}
       </text>
     </svg>
   );
@@ -500,7 +503,7 @@ export const PuzzleBoardThumbnail: React.FC<{ puzzle: StemPuzzle; size?: number 
   const mode = String(puzzle.config.mode ?? '');
 
   // Coins & Money
-  if (m === 'coin_shop' || m === 'coin_rail' || mode === 'fair_coins' || mode === 'esmerelda_coins' || mode === 'coin_table') {
+  if (m === 'coin_shop' || m === 'coin_rail' || mode === 'fair_coins' || mode === 'esmerelda_coins' || mode === 'coin_table' || mode === 'slick_jim') {
     return (
       <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true" className="shrink-0">
         <rect x="2" y="2" width="44" height="44" rx="11" fill="#FFFBEB" stroke="#E5E7EB" strokeWidth="1.5" />
@@ -541,7 +544,7 @@ export const PuzzleBoardThumbnail: React.FC<{ puzzle: StemPuzzle; size?: number 
   }
 
   // Clock / Lighthouses / Time
-  if (mode === 'millennium' || mode === 'lighthouses' || mode === 'slick_jim') {
+  if (mode === 'millennium' || mode === 'lighthouses') {
     return (
       <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true" className="shrink-0">
         <rect x="2" y="2" width="44" height="44" rx="11" fill="#FFFBEB" stroke="#E5E7EB" strokeWidth="1.5" />

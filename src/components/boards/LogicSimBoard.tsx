@@ -349,7 +349,7 @@ export const LogicSimBoard: React.FC<BoardEngineProps> = ({
               }}
               className={`tactile-btn rounded-2xl border-2 p-4 flex flex-col items-center gap-1.5 ${j.color}`}
             >
-              <GemstoneSvg value={idx + 1} owner={jewels[idx]} />
+              <GemstoneSvg gemType={j.name as 'Ruby' | 'Diamond' | 'Emerald'} />
               <span className="text-base font-bold">{j.name}</span>
               <span className="text-xs font-mono font-bold px-3 py-1 rounded-lg bg-white/90 text-[#1E293B]">
                 In {jewels[idx]}’s chest
@@ -360,13 +360,13 @@ export const LogicSimBoard: React.FC<BoardEngineProps> = ({
         </div>
 
         <div className="grid grid-cols-2 gap-3 text-center">
-          <div className="rounded-xl border border-slate-200 bg-[#FAF9F6] p-3">
+          <div className="rounded-xl bg-[#FAF9F6] p-3">
             <div className="text-xs font-bold text-slate-500">Pirate Jed’s Chest</div>
             <div className="text-sm font-bold text-[#1E293B] mt-1">
               {names.filter((_, i) => jewels[i] === 'Jed').map((n) => n.name).join(', ') || 'Empty'}
             </div>
           </div>
-          <div className="rounded-xl border border-slate-200 bg-[#FAF9F6] p-3">
+          <div className="rounded-xl bg-[#FAF9F6] p-3">
             <div className="text-xs font-bold text-slate-500">Pirate Jake’s Chest</div>
             <div className="text-sm font-bold text-[#1E293B] mt-1">
               {names.filter((_, i) => jewels[i] === 'Jake').map((n) => n.name).join(', ') || 'Empty'}
@@ -433,7 +433,7 @@ export const LogicSimBoard: React.FC<BoardEngineProps> = ({
 
     return (
       <div className="space-y-4">
-        <div className="space-y-1.5 bg-[#F3F2EE] rounded-2xl p-3.5 border border-slate-200 text-xs text-slate-700">
+        <div className="space-y-1.5 bg-[#F3F2EE] rounded-2xl p-3.5 text-xs text-slate-700">
           {clues.map((c, i) => (
             <div key={i}>{c}</div>
           ))}
@@ -872,7 +872,7 @@ export const LogicSimBoard: React.FC<BoardEngineProps> = ({
 
     return (
       <div className="space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3 bg-[#F3F2EE] rounded-2xl px-4 py-3 border border-slate-200">
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-[#F3F2EE] rounded-2xl px-4 py-3">
           <span className="text-sm font-semibold text-[#1E293B]">
             Test total coins on the table (even count):
           </span>
