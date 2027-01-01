@@ -1,12 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowLeftRight, Check, RotateCcw } from 'lucide-react';
 import { soundFx } from '../../lib/doodleSoundFx';
+import { usePointerDrag } from '../../lib/usePointerDrag';
 import type { BoardEngineProps } from './boardTypes';
 import {
   GemstoneSvg,
   LighthouseTowerSvg,
   MedievalThroneSvg,
+  PirateChestSvg,
 } from './SketchProps';
+
+type LogicDragPayload =
+  | { kind: 'swatch'; color: ShapeColor }
+  | { kind: 'jewel'; idx: number; gemType: 'Ruby' | 'Diamond' | 'Emerald' }
+  | { kind: 'boat'; id: BoatPerson; label: string; pType: 'W' | 'M' }
+  | { kind: 'knight'; fromIdx: number; name: string };
 
 type ShapeColor = 'red' | 'blue' | 'white' | 'grey';
 const SHAPE_COLORS: Record<
@@ -105,6 +113,9 @@ export const LogicSimBoard: React.FC<BoardEngineProps> = ({
   // 10. Bus routes (#75)
   const [busPath, setBusPath] = useState<string[]>(['A']);
 
+  // Live clue-to-board spotlighting (#19, #41, #74)
+  const [activeClueIdx, setActiveClueIdx] = useState<number | null>(null);
+
   useEffect(() => {
     setShapeColors(['white', 'grey', 'red', 'blue']);
     setStars(['R', 'R', 'R', 'R']);
@@ -121,7 +132,145 @@ export const LogicSimBoard: React.FC<BoardEngineProps> = ({
     setFlippedTwo(false);
     setPlaying({ Sam: false, Ben: false, Jo: false, Mia: false });
     setBusPath(['A']);
+    setActiveClueIdx(null);
   }, [resetSignal, puzzle.id]);
+
+  // Helper for boarding/disembarking river boat (shared by drag & tap)
+  const tryMoveTraveller = (id: BoatPerson, target: 'boat' | 'bank-L' | 'bank-R') => {
+    onMarkMove();
+    const currentlyInBoat = inBoat.includes(id);
+    if (target === 'boat') {
+      if (currentlyInBoat) return;
+      if (bankSide[id] !== boatSide) {
+        onNudge('The boat is on the other bank! Row it back first.', 'thinking');
+        return;
+      }
+      const nextBoat = [...inBoat, id];
+      const men = nextBoat.filter((x) => x.startsWith('M')).length;
+      const women = nextBoat.filter((x) => x.startsWith('W')).length;
+      if ((men === 1 && women === 0) || (men === 0 && women <= 2)) {
+        soundFx.pop();
+        setInBoat(nextBoat);
+      } else {
+        onNudge(
+          'Boat rule: holds EITHER 1 man alone OR up to 2 women (never a man with anyone else)!',
+          'thinking',
+        );
+      }
+      return;
+    }
+    // Disembarking onto a bank
+    if (currentlyInBoat) {
+      const targetSide = target === 'bank-L' ? 'L' : 'R';
+      if (targetSide !== boatSide) {
+        onNudge('Row the boat across first before stepping onto the far bank!', 'thinking');
+        return;
+      }
+      soundFx.tap();
+      setInBoat((prev) => prev.filter((x) => x !== id));
+    }
+  };
+
+  // Unified pointer drag-and-drop across LogicSimBoard modes
+  const { dragState, startPointerDrag, shouldIgnoreClick } = usePointerDrag<LogicDragPayload>({
+    onDrop: (payload, dropZoneId) => {
+      if (!dropZoneId) return;
+      if (payload.kind === 'swatch' && dropZoneId.startsWith('shape-card-')) {
+        const idx = Number(dropZoneId.replace('shape-card-', ''));
+        if (!Number.isNaN(idx)) {
+          onMarkMove();
+          soundFx.pop();
+          setShapeColors((prev) => prev.map((c, i) => (i === idx ? payload.color : c)));
+        }
+        return;
+      }
+      if (payload.kind === 'jewel' && (dropZoneId === 'chest-Jed' || dropZoneId === 'chest-Jake')) {
+        const targetOwner = dropZoneId === 'chest-Jed' ? 'Jed' : 'Jake';
+        onMarkMove();
+        soundFx.pop();
+        setJewels((prev) => prev.map((owner, i) => (i === payload.idx ? targetOwner : owner)));
+        return;
+      }
+      if (
+        payload.kind === 'boat' &&
+        (dropZoneId === 'boat' || dropZoneId === 'bank-L' || dropZoneId === 'bank-R')
+      ) {
+        tryMoveTraveller(payload.id, dropZoneId);
+        return;
+      }
+      if (payload.kind === 'knight' && dropZoneId.startsWith('throne-')) {
+        const targetIdx = Number(dropZoneId.replace('throne-', ''));
+        if (!Number.isNaN(targetIdx) && targetIdx !== payload.fromIdx) {
+          onMarkMove();
+          soundFx.pop();
+          setKnights((prev) => {
+            const next = [...prev];
+            [next[payload.fromIdx], next[targetIdx]] = [next[targetIdx], next[payload.fromIdx]];
+            return next;
+          });
+          setPickedKnightIdx(null);
+        }
+      }
+    },
+  });
+
+  const renderLogicDragGhost = () => {
+    if (!dragState) return null;
+    const p = dragState.payload;
+    if (p.kind === 'swatch') {
+      const st = SHAPE_COLORS[p.color];
+      return (
+        <div
+          data-drag-ghost="true"
+          className="fixed z-50 pointer-events-none -translate-x-1/2 -translate-y-1/2 w-12 h-12 rounded-full border-2 shadow-lg flex items-center justify-center font-mono text-sm font-extrabold"
+          style={{
+            left: dragState.x,
+            top: dragState.y,
+            backgroundColor: st.bg,
+            borderColor: st.border,
+            color: st.text,
+          }}
+        >
+          {st.letter}
+        </div>
+      );
+    }
+    if (p.kind === 'jewel') {
+      return (
+        <div
+          data-drag-ghost="true"
+          className="fixed z-50 pointer-events-none -translate-x-1/2 -translate-y-1/2 drop-shadow-lg scale-110"
+          style={{ left: dragState.x, top: dragState.y }}
+        >
+          <GemstoneSvg gemType={p.gemType} size={46} />
+        </div>
+      );
+    }
+    if (p.kind === 'boat') {
+      return (
+        <div
+          data-drag-ghost="true"
+          className={`fixed z-50 pointer-events-none -translate-x-1/2 -translate-y-1/2 px-3.5 py-2 rounded-xl border-2 text-xs font-bold shadow-lg ${
+            p.pType === 'W'
+              ? 'border-[#0D9488] bg-[#CCFBF1] text-[#0F766E]'
+              : 'border-[#0284C7] bg-[#E0F2FE] text-[#075985]'
+          }`}
+          style={{ left: dragState.x, top: dragState.y }}
+        >
+          {p.label}
+        </div>
+      );
+    }
+    return (
+      <div
+        data-drag-ghost="true"
+        className="fixed z-50 pointer-events-none -translate-x-1/2 -translate-y-1/2 px-3.5 py-2 rounded-xl border-2 border-[#D97706] bg-[#FEF3C7] text-xs font-bold text-[#92400E] shadow-lg"
+        style={{ left: dragState.x, top: dragState.y }}
+      >
+        {p.name}
+      </div>
+    );
+  };
 
   // ---------------- MODE 1: COLOURED SHAPES (#19) ----------------
   if (mode === 'coloured_shapes') {
@@ -175,28 +324,87 @@ export const LogicSimBoard: React.FC<BoardEngineProps> = ({
       );
     };
 
+    const linkedShapeIndices = new Set<number>();
+    if (activeClueIdx === 0) {
+      linkedShapeIndices.add(0);
+    } else if (activeClueIdx === 1) {
+      shapeColors.forEach((c, idx) => {
+        if (c === 'blue' || c === 'white' || c === 'grey') linkedShapeIndices.add(idx);
+      });
+    } else if (activeClueIdx === 2) {
+      shapeColors.forEach((c, idx) => {
+        if (c === 'red' || c === 'grey') linkedShapeIndices.add(idx);
+      });
+    } else if (activeClueIdx === 3) {
+      shapes.forEach((_, idx) => linkedShapeIndices.add(idx));
+    }
+
     return (
-      <div className="space-y-5">
+      <div className="space-y-4">
+        {renderLogicDragGhost()}
+
+        {/* Draggable Sketchbook Colour Swatches */}
+        <div className="rounded-2xl bg-[#FAF9F6] border border-stone-200 px-3.5 py-3 flex flex-col items-center gap-2.5">
+          <span className="text-xs font-semibold text-slate-600">
+            Drag a colour paint drop onto any shape (or tap a shape):
+          </span>
+          <div className="flex flex-wrap items-center justify-center gap-2.5">
+            {COLOR_ORDER.map((col) => {
+              const st = SHAPE_COLORS[col];
+              return (
+                <div
+                  key={col}
+                  onPointerDown={(e) => startPointerDrag(e, { kind: 'swatch', color: col })}
+                  className="tactile-btn touch-none min-h-[44px] px-3.5 rounded-xl border-2 font-mono text-xs font-bold flex items-center gap-2 cursor-grab active:cursor-grabbing sketch-tile select-none"
+                  style={{
+                    backgroundColor: st.bg,
+                    borderColor: st.border,
+                    color: st.text,
+                  }}
+                >
+                  <span
+                    className="w-3.5 h-3.5 rounded-full border border-slate-800 inline-block"
+                    style={{ backgroundColor: st.border }}
+                  />
+                  <span>
+                    {st.label} ({st.letter})
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {shapes.map((shape, idx) => {
             const col = shapeColors[idx];
             const st = SHAPE_COLORS[col];
+            const isHovered = dragState?.hoveredZoneId === `shape-card-${idx}`;
+            const isLinked = linkedShapeIndices.has(idx);
             return (
               <button
                 key={shape}
                 type="button"
+                data-drop-zone={`shape-card-${idx}`}
                 onClick={() => {
+                  if (shouldIgnoreClick()) return;
                   onMarkMove();
                   soundFx.tap();
                   const next = COLOR_ORDER[(COLOR_ORDER.indexOf(col) + 1) % COLOR_ORDER.length];
                   setShapeColors((prev) => prev.map((c, i) => (i === idx ? next : c)));
                 }}
-                className="tactile-btn rounded-2xl border-2 border-slate-200 bg-white p-3.5 flex flex-col items-center gap-2 hover:border-[#0D9488]"
+                className={`tactile-btn rounded-2xl border-2 bg-white p-3.5 flex flex-col items-center gap-2 transition-all ${
+                  isLinked ? 'clue-linked-ring' : ''
+                } ${
+                  isHovered
+                    ? 'border-[#0D9488] bg-[#CCFBF1]/45 scale-105'
+                    : 'border-slate-200 hover:border-[#0D9488]'
+                }`}
               >
                 {renderShapeSvg(shape, col)}
                 <div className="text-xs font-bold text-[#1E293B]">{shape}</div>
                 <div className="text-[11px] font-mono font-semibold text-slate-600">
-                  {st.label} ({st.letter}) · Tap
+                  {st.label} ({st.letter}) · Tap/Drop
                 </div>
               </button>
             );
@@ -204,19 +412,28 @@ export const LogicSimBoard: React.FC<BoardEngineProps> = ({
         </div>
 
         <div className="space-y-2">
-          {clues.map((c, i) => (
-            <div
-              key={i}
-              className={`rounded-xl border px-3.5 py-2.5 text-xs font-medium flex items-center gap-2 ${
-                clueOk[i]
-                  ? 'border-[#0D9488]/40 bg-[#CCFBF1]/35 text-[#0F766E]'
-                  : 'border-slate-200 bg-white text-slate-700'
-              }`}
-            >
-              <span className="font-mono font-bold">{clueOk[i] ? '✓' : '○'}</span>
-              <span>{c}</span>
-            </div>
-          ))}
+          {clues.map((c, i) => {
+            const isSelected = activeClueIdx === i;
+            return (
+              <button
+                key={i}
+                type="button"
+                onMouseEnter={() => setActiveClueIdx(i)}
+                onMouseLeave={() => setActiveClueIdx((prev) => (prev === i ? null : prev))}
+                onClick={() => setActiveClueIdx((prev) => (prev === i ? null : i))}
+                className={`w-full text-left rounded-xl border px-3.5 py-2.5 text-xs font-medium flex items-center gap-2 transition-colors ${
+                  isSelected
+                    ? 'border-[#D97706] bg-[#FEF3C7]/70 text-[#92400E]'
+                    : clueOk[i]
+                      ? 'border-[#0D9488]/40 bg-[#CCFBF1]/35 text-[#0F766E]'
+                      : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+                }`}
+              >
+                <span className="font-mono font-bold">{clueOk[i] ? '✓' : '○'}</span>
+                <span>{c}</span>
+              </button>
+            );
+          })}
         </div>
 
         <div className="flex justify-center">
@@ -230,7 +447,7 @@ export const LogicSimBoard: React.FC<BoardEngineProps> = ({
                   'Every detective clue matches! Red Square, White Circle, Blue Triangle, Grey Diamond!',
                 );
               } else {
-                onNudge('Some clues still have ○ — tap any shape to cycle its colour!', 'thinking');
+                onNudge('Some clues still have ○ — drag a colour drop onto a shape or tap to cycle!', 'thinking');
               }
             }}
             className="tactile-btn min-h-[48px] px-7 rounded-xl bg-[#0D9488] text-white text-sm font-semibold hover:bg-[#0F766E] inline-flex items-center gap-2"
@@ -324,54 +541,80 @@ export const LogicSimBoard: React.FC<BoardEngineProps> = ({
 
   // ---------------- MODE 3: TREASURE HUNT (#36) ----------------
   if (mode === 'jewel_split') {
-    const names = [
-      { name: 'Ruby', color: 'border-[#E11D48] bg-[#FEE2E2]/60 text-[#9F1239]' },
-      { name: 'Diamond', color: 'border-[#0284C7] bg-[#E0F2FE]/60 text-[#075985]' },
-      { name: 'Emerald', color: 'border-[#0D9488] bg-[#CCFBF1]/60 text-[#0F766E]' },
+    const names: { name: 'Ruby' | 'Diamond' | 'Emerald'; color: string }[] = [
+      { name: 'Ruby', color: 'border-[#E11D48] bg-[#FEE2E2]/70 text-[#9F1239]' },
+      { name: 'Diamond', color: 'border-[#0284C7] bg-[#E0F2FE]/70 text-[#075985]' },
+      { name: 'Emerald', color: 'border-[#0D9488] bg-[#CCFBF1]/70 text-[#0F766E]' },
     ];
     const jedList = names.filter((_, i) => jewels[i] === 'Jed').map((n) => n.name[0]);
     const jakeList = names.filter((_, i) => jewels[i] === 'Jake').map((n) => n.name[0]);
     const summaryKey = `Jed:${jedList.length ? jedList.join('') : 'None'} | Jake:${jakeList.length ? jakeList.join('') : 'None'}`;
 
-    return (
-      <div className="space-y-5">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          {names.map((j, idx) => (
-            <button
-              key={j.name}
-              type="button"
-              onClick={() => {
-                onMarkMove();
-                soundFx.pop();
-                setJewels((prev) =>
-                  prev.map((owner, i) => (i === idx ? (owner === 'Jed' ? 'Jake' : 'Jed') : owner)),
-                );
-              }}
-              className={`tactile-btn rounded-2xl border-2 p-4 flex flex-col items-center gap-1.5 ${j.color}`}
-            >
-              <GemstoneSvg gemType={j.name as 'Ruby' | 'Diamond' | 'Emerald'} />
-              <span className="text-base font-bold">{j.name}</span>
-              <span className="text-xs font-mono font-bold px-3 py-1 rounded-lg bg-white/90 text-[#1E293B]">
-                In {jewels[idx]}’s chest
-              </span>
-              <span className="text-[11px] opacity-80">Tap to switch pirate</span>
-            </button>
-          ))}
-        </div>
+    const renderChestColumn = (owner: 'Jed' | 'Jake', title: string) => {
+      const zoneId = `chest-${owner}`;
+      const isHovered = dragState?.hoveredZoneId === zoneId;
+      const ownedGems = names
+        .map((n, idx) => ({ ...n, idx }))
+        .filter((item) => jewels[item.idx] === owner);
 
-        <div className="grid grid-cols-2 gap-3 text-center">
-          <div className="rounded-xl bg-[#FAF9F6] p-3">
-            <div className="text-xs font-bold text-slate-500">Pirate Jed’s Chest</div>
-            <div className="text-sm font-bold text-[#1E293B] mt-1">
-              {names.filter((_, i) => jewels[i] === 'Jed').map((n) => n.name).join(', ') || 'Empty'}
-            </div>
+      return (
+        <div
+          data-drop-zone={zoneId}
+          className={`rounded-2xl border-2 p-4 flex flex-col items-center gap-3 transition-all ${
+            isHovered
+              ? 'border-[#0D9488] bg-[#CCFBF1]/40 scale-[1.01]'
+              : 'border-amber-200 bg-[#FAF9F6]'
+          }`}
+        >
+          <PirateChestSvg ownerName={title} highlighted={isHovered} />
+          <div className="text-xs font-bold text-[#92400E] text-center">
+            {title} ({ownedGems.length} {ownedGems.length === 1 ? 'jewel' : 'jewels'})
           </div>
-          <div className="rounded-xl bg-[#FAF9F6] p-3">
-            <div className="text-xs font-bold text-slate-500">Pirate Jake’s Chest</div>
-            <div className="text-sm font-bold text-[#1E293B] mt-1">
-              {names.filter((_, i) => jewels[i] === 'Jake').map((n) => n.name).join(', ') || 'Empty'}
-            </div>
+          <div className="flex flex-wrap justify-center gap-2 min-h-[82px] items-center w-full">
+            {ownedGems.map((g) => (
+              <button
+                key={g.name}
+                type="button"
+                onPointerDown={(e) =>
+                  startPointerDrag(e, { kind: 'jewel', idx: g.idx, gemType: g.name })
+                }
+                onClick={() => {
+                  if (shouldIgnoreClick()) return;
+                  onMarkMove();
+                  soundFx.pop();
+                  setJewels((prev) =>
+                    prev.map((curr, i) =>
+                      i === g.idx ? (curr === 'Jed' ? 'Jake' : 'Jed') : curr,
+                    ),
+                  );
+                }}
+                className={`tactile-btn touch-none rounded-xl border-2 px-3 py-2 flex flex-col items-center gap-0.5 cursor-grab active:cursor-grabbing sketch-tile animate-tile-pop ${g.color}`}
+                title="Drag to the other chest, or tap to move"
+              >
+                <GemstoneSvg gemType={g.name} size={36} />
+                <span className="text-[11px] font-bold">{g.name}</span>
+              </button>
+            ))}
+            {ownedGems.length === 0 && (
+              <span className="text-xs font-medium text-slate-400 italic">
+                Empty chest (0 jewels) — drop a gem here!
+              </span>
+            )}
           </div>
+        </div>
+      );
+    };
+
+    return (
+      <div className="space-y-4">
+        {renderLogicDragGhost()}
+        <p className="text-xs text-slate-600 text-center">
+          Drag any jewel into <strong>Jed’s</strong> or <strong>Jake’s</strong> treasure chest (or tap a gem to switch chests). Remember: an empty chest counts as a valid way!
+        </p>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {renderChestColumn('Jed', "Jed's Chest")}
+          {renderChestColumn('Jake', "Jake's Chest")}
         </div>
 
         <div className="flex justify-center">
@@ -397,6 +640,14 @@ export const LogicSimBoard: React.FC<BoardEngineProps> = ({
     const cols = (puzzle.config.cols as string[]) ?? ['Spider', 'Curly', 'Ace', 'Fudgy'];
     const solution = (puzzle.config.solution as Record<string, string>) ?? {};
     const clues = (puzzle.config.clues as string[]) ?? [];
+
+    const activeClueText = activeClueIdx !== null ? (clues[activeClueIdx] ?? '') : '';
+    const highlightedRows = new Set(
+      rows.filter((r) => activeClueText.toLowerCase().includes(r.toLowerCase())),
+    );
+    const highlightedCols = new Set(
+      cols.filter((c) => activeClueText.toLowerCase().includes(c.toLowerCase())),
+    );
 
     const cycleCell = (r: string, c: string) => {
       onMarkMove();
@@ -434,9 +685,28 @@ export const LogicSimBoard: React.FC<BoardEngineProps> = ({
     return (
       <div className="space-y-4">
         <div className="space-y-1.5 bg-[#F3F2EE] rounded-2xl p-3.5 text-xs text-slate-700">
-          {clues.map((c, i) => (
-            <div key={i}>{c}</div>
-          ))}
+          <div className="font-bold text-[#1E293B] mb-1">
+            Clues (hover or tap a clue to highlight those friends &amp; nicknames):
+          </div>
+          {clues.map((c, i) => {
+            const isSelected = activeClueIdx === i;
+            return (
+              <button
+                key={i}
+                type="button"
+                onMouseEnter={() => setActiveClueIdx(i)}
+                onMouseLeave={() => setActiveClueIdx((prev) => (prev === i ? null : prev))}
+                onClick={() => setActiveClueIdx((prev) => (prev === i ? null : i))}
+                className={`w-full text-left rounded-xl px-2.5 py-2 transition-colors ${
+                  isSelected
+                    ? 'bg-[#FEF3C7] text-[#92400E] font-semibold ring-1 ring-[#D97706]/50'
+                    : 'hover:bg-white/80 text-slate-700'
+                }`}
+              >
+                {c}
+              </button>
+            );
+          })}
         </div>
 
         <div className="overflow-x-auto">
@@ -445,39 +715,61 @@ export const LogicSimBoard: React.FC<BoardEngineProps> = ({
               <tr>
                 <th className="p-2 text-xs text-slate-500 text-left">Friend</th>
                 {cols.map((c) => (
-                  <th key={c} className="p-2 text-xs font-bold text-[#1E293B]">
+                  <th
+                    key={c}
+                    className={`p-2 text-xs font-bold rounded-t-lg transition-colors ${
+                      highlightedCols.has(c)
+                        ? 'bg-[#FEF3C7] text-[#92400E]'
+                        : 'text-[#1E293B]'
+                    }`}
+                  >
                     {c}
                   </th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => (
-                <tr key={r}>
-                  <td className="p-2 text-xs font-bold text-[#1E293B] text-left">{r}</td>
-                  {cols.map((c) => {
-                    const mark = gridMarks[`${r}:${c}`] ?? '';
-                    return (
-                      <td key={c} className="p-1">
-                        <button
-                          type="button"
-                          onClick={() => cycleCell(r, c)}
-                          className={`tactile-btn w-12 h-12 rounded-xl border-2 font-mono text-lg font-bold ${
-                            mark === 'O'
-                              ? 'border-[#0D9488] bg-[#CCFBF1]/50 text-[#0F766E]'
-                              : mark === 'X'
-                                ? 'border-slate-300 bg-slate-100 text-slate-400'
-                                : 'border-slate-200 bg-white text-slate-300 hover:border-slate-400'
-                          }`}
-                          aria-label={`${r} is ${c}: ${mark === 'O' ? 'yes' : mark === 'X' ? 'no' : 'blank'}`}
-                        >
-                          {mark === 'O' ? '✓' : mark === 'X' ? '✗' : ''}
-                        </button>
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
+              {rows.map((r) => {
+                const rowHot = highlightedRows.has(r);
+                return (
+                  <tr key={r}>
+                    <td
+                      className={`p-2 text-xs font-bold text-left rounded-l-lg transition-colors ${
+                        rowHot ? 'bg-[#FEF3C7] text-[#92400E]' : 'text-[#1E293B]'
+                      }`}
+                    >
+                      {r}
+                    </td>
+                    {cols.map((c) => {
+                      const mark = gridMarks[`${r}:${c}`] ?? '';
+                      const cellHot =
+                        (rowHot && highlightedCols.has(c)) ||
+                        (rowHot && highlightedCols.size === 0) ||
+                        (highlightedCols.has(c) && highlightedRows.size === 0);
+                      return (
+                        <td key={c} className="p-1">
+                          <button
+                            type="button"
+                            onClick={() => cycleCell(r, c)}
+                            className={`tactile-btn w-12 h-12 rounded-xl border-2 font-mono text-lg font-bold transition-all ${
+                              cellHot ? 'clue-linked-ring' : ''
+                            } ${
+                              mark === 'O'
+                                ? 'border-[#0D9488] bg-[#CCFBF1]/50 text-[#0F766E]'
+                                : mark === 'X'
+                                  ? 'border-slate-300 bg-slate-100 text-slate-400'
+                                  : 'border-slate-200 bg-white text-slate-300 hover:border-slate-400'
+                            }`}
+                            aria-label={`${r} is ${c}: ${mark === 'O' ? 'yes' : mark === 'X' ? 'no' : 'blank'}`}
+                          >
+                            {mark === 'O' ? '✓' : mark === 'X' ? '✗' : ''}
+                          </button>
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -505,24 +797,11 @@ export const LogicSimBoard: React.FC<BoardEngineProps> = ({
     const rightBank = BOAT_PEOPLE.filter((p) => bankSide[p.id] === 'R' && !inBoat.includes(p.id));
 
     const toggleBoard = (id: BoatPerson) => {
-      onMarkMove();
+      if (shouldIgnoreClick()) return;
       if (inBoat.includes(id)) {
-        soundFx.tap();
-        setInBoat((prev) => prev.filter((x) => x !== id));
-        return;
-      }
-      if (bankSide[id] !== boatSide) {
-        onNudge('The boat is on the other bank! Row it back first.', 'thinking');
-        return;
-      }
-      const nextBoat = [...inBoat, id];
-      const men = nextBoat.filter((x) => x.startsWith('M')).length;
-      const women = nextBoat.filter((x) => x.startsWith('W')).length;
-      if ((men === 1 && women === 0) || (men === 0 && women <= 2)) {
-        soundFx.pop();
-        setInBoat(nextBoat);
+        tryMoveTraveller(id, boatSide === 'L' ? 'bank-L' : 'bank-R');
       } else {
-        onNudge('Boat rule: holds EITHER 1 man alone OR up to 2 women (never a man with anyone else)!', 'thinking');
+        tryMoveTraveller(id, 'boat');
       }
     };
 
@@ -554,6 +833,7 @@ export const LogicSimBoard: React.FC<BoardEngineProps> = ({
 
     return (
       <div className="space-y-4">
+        {renderLogicDragGhost()}
         <div className="flex items-center justify-between text-xs font-mono text-slate-600">
           <span>
             Boat at: <strong className="text-[#0F766E]">{boatSide === 'L' ? 'Start Bank' : 'Far Bank'}</strong>
@@ -619,15 +899,25 @@ export const LogicSimBoard: React.FC<BoardEngineProps> = ({
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-stretch">
-          <div className="rounded-2xl bg-[#FAF9F6] p-3.5 space-y-2">
+          <div
+            data-drop-zone="bank-L"
+            className={`rounded-2xl border-2 p-3.5 space-y-2 transition-colors ${
+              dragState?.hoveredZoneId === 'bank-L'
+                ? 'border-[#0D9488] bg-[#CCFBF1]/35'
+                : 'border-transparent bg-[#FAF9F6]'
+            }`}
+          >
             <div className="text-xs font-bold text-slate-600">Start Bank</div>
             <div className="flex flex-wrap gap-2">
               {leftBank.map((p) => (
                 <button
                   key={p.id}
                   type="button"
+                  onPointerDown={(e) =>
+                    startPointerDrag(e, { kind: 'boat', id: p.id, label: p.label, pType: p.type })
+                  }
                   onClick={() => toggleBoard(p.id)}
-                  className={`tactile-btn min-h-[44px] px-3 rounded-xl border-2 text-xs font-bold ${
+                  className={`tactile-btn touch-none min-h-[44px] px-3 rounded-xl border-2 text-xs font-bold cursor-grab active:cursor-grabbing ${
                     p.type === 'W'
                       ? 'border-[#0D9488] bg-[#CCFBF1]/40 text-[#0F766E]'
                       : 'border-[#0284C7] bg-[#E0F2FE]/50 text-[#075985]'
@@ -640,7 +930,14 @@ export const LogicSimBoard: React.FC<BoardEngineProps> = ({
             </div>
           </div>
 
-          <div className="rounded-2xl border-2 border-[#0284C7]/40 bg-[#E0F2FE]/35 p-3.5 flex flex-col justify-between gap-3">
+          <div
+            data-drop-zone="boat"
+            className={`rounded-2xl border-2 p-3.5 flex flex-col justify-between gap-3 transition-colors ${
+              dragState?.hoveredZoneId === 'boat'
+                ? 'border-[#0D9488] bg-[#CCFBF1]/45'
+                : 'border-[#0284C7]/40 bg-[#E0F2FE]/35'
+            }`}
+          >
             <div className="text-xs font-bold text-[#075985] text-center">
               Rowing Boat ({boatSide === 'L' ? '← Start' : 'Far →'})
             </div>
@@ -651,15 +948,20 @@ export const LogicSimBoard: React.FC<BoardEngineProps> = ({
                   <button
                     key={id}
                     type="button"
+                    onPointerDown={(e) =>
+                      startPointerDrag(e, { kind: 'boat', id: p.id, label: p.label, pType: p.type })
+                    }
                     onClick={() => toggleBoard(id)}
-                    className="tactile-btn animate-tile-pop min-h-[40px] px-3 rounded-xl bg-white border-2 border-[#1E293B] text-xs font-bold text-[#1E293B]"
+                    className="tactile-btn touch-none animate-tile-pop min-h-[40px] px-3 rounded-xl bg-white border-2 border-[#1E293B] text-xs font-bold text-[#1E293B] cursor-grab active:cursor-grabbing"
                   >
                     {p.label} ×
                   </button>
                 );
               })}
               {inBoat.length === 0 && (
-                <span className="text-xs text-slate-500">Tap travellers on this bank to board</span>
+                <span className="text-xs text-slate-500 text-center">
+                  Drag or tap travellers to board
+                </span>
               )}
             </div>
             <button
@@ -672,15 +974,25 @@ export const LogicSimBoard: React.FC<BoardEngineProps> = ({
             </button>
           </div>
 
-          <div className="rounded-2xl bg-[#FAF9F6] p-3.5 space-y-2">
+          <div
+            data-drop-zone="bank-R"
+            className={`rounded-2xl border-2 p-3.5 space-y-2 transition-colors ${
+              dragState?.hoveredZoneId === 'bank-R'
+                ? 'border-[#0D9488] bg-[#CCFBF1]/35'
+                : 'border-transparent bg-[#FAF9F6]'
+            }`}
+          >
             <div className="text-xs font-bold text-[#0F766E]">Far Bank (Goal)</div>
             <div className="flex flex-wrap gap-2">
               {rightBank.map((p) => (
                 <button
                   key={p.id}
                   type="button"
+                  onPointerDown={(e) =>
+                    startPointerDrag(e, { kind: 'boat', id: p.id, label: p.label, pType: p.type })
+                  }
                   onClick={() => toggleBoard(p.id)}
-                  className={`tactile-btn min-h-[44px] px-3 rounded-xl border-2 text-xs font-bold ${
+                  className={`tactile-btn touch-none min-h-[44px] px-3 rounded-xl border-2 text-xs font-bold cursor-grab active:cursor-grabbing ${
                     p.type === 'W'
                       ? 'border-[#0D9488] bg-[#CCFBF1]/40 text-[#0F766E]'
                       : 'border-[#0284C7] bg-[#E0F2FE]/50 text-[#075985]'
@@ -700,6 +1012,7 @@ export const LogicSimBoard: React.FC<BoardEngineProps> = ({
   // ---------------- MODE 6: KING ARNOLD KNIGHTS (#48) ----------------
   if (mode === 'knight_seats') {
     const handleTapKnight = (idx: number) => {
+      if (shouldIgnoreClick()) return;
       onMarkMove();
       if (pickedKnightIdx === null) {
         soundFx.tap();
@@ -721,25 +1034,38 @@ export const LogicSimBoard: React.FC<BoardEngineProps> = ({
 
     return (
       <div className="space-y-5">
+        {renderLogicDragGhost()}
+        <p className="text-xs text-slate-600 text-center">
+          Drag any knight onto another throne to swap seats (or tap two thrones to swap).
+        </p>
         <div className="grid grid-cols-3 gap-3 max-w-md mx-auto">
-          {knights.map((k, idx) => (
-            <button
-              key={k}
-              type="button"
-              onClick={() => handleTapKnight(idx)}
-              className={`tactile-btn rounded-2xl border-2 p-3 flex flex-col items-center gap-1 justify-center ${
-                pickedKnightIdx === idx
-                  ? 'border-[#D97706] bg-[#FEF3C7]/60 ring-2 ring-[#D97706]/30'
-                  : 'border-slate-200 bg-white hover:border-[#0D9488]'
-              }`}
-            >
-              <span className="text-[11px] font-mono text-slate-500">Throne {idx + 1}</span>
-              <MedievalThroneSvg knightName={k} selected={pickedKnightIdx === idx} />
-              <span className="text-[11px] font-semibold text-[#0F766E]">
-                {pickedKnightIdx === idx ? 'Tap to swap' : k}
-              </span>
-            </button>
-          ))}
+          {knights.map((k, idx) => {
+            const isHovered = dragState?.hoveredZoneId === `throne-${idx}`;
+            return (
+              <button
+                key={k}
+                type="button"
+                data-drop-zone={`throne-${idx}`}
+                onPointerDown={(e) =>
+                  startPointerDrag(e, { kind: 'knight', fromIdx: idx, name: k })
+                }
+                onClick={() => handleTapKnight(idx)}
+                className={`tactile-btn touch-none rounded-2xl border-2 p-3 flex flex-col items-center gap-1 justify-center cursor-grab active:cursor-grabbing transition-all ${
+                  isHovered
+                    ? 'border-[#0D9488] bg-[#CCFBF1]/45 scale-105'
+                    : pickedKnightIdx === idx
+                      ? 'border-[#D97706] bg-[#FEF3C7]/60 ring-2 ring-[#D97706]/30'
+                      : 'border-slate-200 bg-white hover:border-[#0D9488]'
+                }`}
+              >
+                <span className="text-[11px] font-mono text-slate-500">Throne {idx + 1}</span>
+                <MedievalThroneSvg knightName={k} selected={pickedKnightIdx === idx || isHovered} />
+                <span className="text-[11px] font-semibold text-[#0F766E]">
+                  {pickedKnightIdx === idx ? 'Tap to swap' : k}
+                </span>
+              </button>
+            );
+          })}
         </div>
 
         <div className="flex justify-center">
@@ -997,21 +1323,33 @@ export const LogicSimBoard: React.FC<BoardEngineProps> = ({
     const { Sam, Ben, Jo, Mia } = playing;
     const anyPlaying = Sam || Ben || Jo || Mia;
     // Uniquely satisfied by { Ben: true, Jo: true, Sam: false, Mia: false }:
-    const rules = [
-      { text: '1. Sam: "If I play, then Ben must play."', ok: !Sam || Ben },
-      { text: '2. Ben: "If I play, then Jo must play."', ok: !Ben || Jo },
-      { text: '3. Jo: "If I play, then Mia will NOT play."', ok: !Jo || !Mia },
-      { text: '4. Mia: "If Ben does NOT play, I play — and Sam only plays if Mia plays."', ok: (Ben || Mia) && (!Sam || Mia) },
-      { text: '5. At least two friends turn up for a match!', ok: [Sam, Ben, Jo, Mia].filter(Boolean).length >= 2 },
+    const rules: { text: string; ok: boolean; players: (keyof typeof playing)[] }[] = [
+      { text: '1. Sam: "If I play, then Ben must play."', ok: !Sam || Ben, players: ['Sam', 'Ben'] },
+      { text: '2. Ben: "If I play, then Jo must play."', ok: !Ben || Jo, players: ['Ben', 'Jo'] },
+      { text: '3. Jo: "If I play, then Mia will NOT play."', ok: !Jo || !Mia, players: ['Jo', 'Mia'] },
+      {
+        text: '4. Mia: "If Ben does NOT play, I play — and Sam only plays if Mia plays."',
+        ok: (Ben || Mia) && (!Sam || Mia),
+        players: ['Mia', 'Ben', 'Sam'],
+      },
+      {
+        text: '5. At least two friends turn up for a match!',
+        ok: [Sam, Ben, Jo, Mia].filter(Boolean).length >= 2,
+        players: ['Sam', 'Ben', 'Jo', 'Mia'],
+      },
     ];
 
     const names: (keyof typeof playing)[] = ['Sam', 'Ben', 'Jo', 'Mia'];
+    const highlightedPlayers = new Set<keyof typeof playing>(
+      activeClueIdx !== null && rules[activeClueIdx] ? rules[activeClueIdx].players : [],
+    );
 
     return (
       <div className="space-y-4">
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {names.map((name) => {
             const onCourt = playing[name];
+            const isLinked = highlightedPlayers.has(name);
             return (
               <button
                 key={name}
@@ -1021,7 +1359,9 @@ export const LogicSimBoard: React.FC<BoardEngineProps> = ({
                   soundFx.tap();
                   setPlaying((prev) => ({ ...prev, [name]: !prev[name] }));
                 }}
-                className={`tactile-btn rounded-2xl border-2 p-3.5 flex flex-col items-center gap-1.5 ${
+                className={`tactile-btn rounded-2xl border-2 p-3.5 flex flex-col items-center gap-1.5 transition-all ${
+                  isLinked ? 'clue-linked-ring' : ''
+                } ${
                   onCourt
                     ? 'border-[#0D9488] bg-[#CCFBF1]/45 text-[#0F766E]'
                     : 'border-slate-200 bg-white text-slate-600'
@@ -1051,19 +1391,28 @@ export const LogicSimBoard: React.FC<BoardEngineProps> = ({
         </div>
 
         <div className="space-y-2">
-          {rules.map((r, i) => (
-            <div
-              key={i}
-              className={`rounded-xl border px-3.5 py-2.5 text-xs font-medium flex items-center gap-2 ${
-                r.ok
-                  ? 'border-[#0D9488]/40 bg-[#CCFBF1]/35 text-[#0F766E]'
-                  : 'border-[#E11D48]/40 bg-[#FEE2E2]/40 text-[#9F1239]'
-              }`}
-            >
-              <span className="font-mono font-bold">{r.ok ? '✓' : '✗'}</span>
-              <span>{r.text}</span>
-            </div>
-          ))}
+          {rules.map((r, i) => {
+            const isSelected = activeClueIdx === i;
+            return (
+              <button
+                key={i}
+                type="button"
+                onMouseEnter={() => setActiveClueIdx(i)}
+                onMouseLeave={() => setActiveClueIdx((prev) => (prev === i ? null : prev))}
+                onClick={() => setActiveClueIdx((prev) => (prev === i ? null : i))}
+                className={`w-full text-left rounded-xl border px-3.5 py-2.5 text-xs font-medium flex items-center gap-2 transition-colors ${
+                  isSelected
+                    ? 'border-[#D97706] bg-[#FEF3C7]/70 text-[#92400E]'
+                    : r.ok
+                      ? 'border-[#0D9488]/40 bg-[#CCFBF1]/35 text-[#0F766E]'
+                      : 'border-[#E11D48]/40 bg-[#FEE2E2]/40 text-[#9F1239]'
+                }`}
+              >
+                <span className="font-mono font-bold">{r.ok ? '✓' : '✗'}</span>
+                <span>{r.text}</span>
+              </button>
+            );
+          })}
         </div>
 
         <div className="flex justify-center">

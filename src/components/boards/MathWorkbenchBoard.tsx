@@ -1,9 +1,17 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Minus, Plus, RotateCcw } from 'lucide-react';
+import { Check, Eye, Minus, Plus, RotateCcw } from 'lucide-react';
 import { soundFx } from '../../lib/doodleSoundFx';
+import { usePointerDrag } from '../../lib/usePointerDrag';
 import { UkCoinSketch } from '../StickFigures';
 import type { BoardEngineProps } from './boardTypes';
-import { ClockFaceSvg, ColaBathtubSvg } from './SketchProps';
+import {
+  BootSvg,
+  ClockFaceSvg,
+  ColaBathtubSvg,
+  ColaCanStackSvg,
+  PetAnimalSvg,
+  TactileDialStepper,
+} from './SketchProps';
 
 const countDigitsUpTo = (pages: number) => {
   if (pages <= 9) return pages;
@@ -61,10 +69,11 @@ export const MathWorkbenchBoard: React.FC<BoardEngineProps> = ({
 
   // 9. Slick Jim (#76)
   const [jimRound, setJimRound] = useState<0 | 1>(0);
+  const [jimInspected, setJimInspected] = useState<Record<string, boolean>>({});
 
   // 10. Cola in the bath (#80)
   const [bathLitres, setBathLitres] = useState<number>(170);
-  const [canEstimate, setCanEstimate] = useState<string>('515');
+  const [canEstimate, setCanEstimate] = useState<number>(300);
 
   // 11. Millennium (#81)
   const [milStage, setMilStage] = useState<0 | 1>(0);
@@ -89,8 +98,9 @@ export const MathWorkbenchBoard: React.FC<BoardEngineProps> = ({
     setPetPercentRevealed(false);
     setPetChoice(null);
     setJimRound(0);
+    setJimInspected({});
     setBathLitres(170);
-    setCanEstimate('515');
+    setCanEstimate(300);
     setMilStage(0);
     setMilHours(0);
     setMilMins(30);
@@ -98,22 +108,48 @@ export const MathWorkbenchBoard: React.FC<BoardEngineProps> = ({
     setMilDay(1);
   }, [resetSignal, puzzle.id]);
 
+  // Shared helper for adding a UK coin to #8 Ride at the Fair tray
+  const dropFairCoin = (c: number, slotIdx?: number) => {
+    onMarkMove();
+    soundFx.pop();
+    setFairCoins((prev) => {
+      let next: number[];
+      if (slotIdx !== undefined && slotIdx < prev.length) {
+        next = prev.map((v, i) => (i === slotIdx ? c : v));
+      } else {
+        next = prev.length >= 3 ? [c] : [...prev, c];
+      }
+      if (next.length === 3) {
+        const sum = next.reduce((a, b) => a + b, 0);
+        if (sum <= 19) {
+          setLitAmounts((lit) => (lit.includes(sum) ? lit : [...lit, sum]));
+        }
+      }
+      return next;
+    });
+  };
+
+  const { dragState: coinDrag, startPointerDrag: startCoinDrag, shouldIgnoreClick: ignoreCoinClick } =
+    usePointerDrag<{ pence: number }>({
+      onDrop: (payload, dropZoneId) => {
+        if (!dropZoneId) return;
+        if (dropZoneId === 'fair-tray') {
+          dropFairCoin(payload.pence);
+        } else if (dropZoneId.startsWith('fair-slot-')) {
+          const idx = Number(dropZoneId.replace('fair-slot-', ''));
+          dropFairCoin(payload.pence, Number.isNaN(idx) ? undefined : idx);
+        }
+      },
+    });
+
   // ---------------- MODE 1: RIDE AT THE FAIR (#8) ----------------
   if (mode === 'fair_coins') {
     const coins = [1, 2, 5, 10];
     const impossible = [1, 2, 10, 18, 19];
 
     const addCoin = (c: number) => {
-      onMarkMove();
-      soundFx.pop();
-      const next = fairCoins.length >= 3 ? [c] : [...fairCoins, c];
-      setFairCoins(next);
-      if (next.length === 3) {
-        const sum = next.reduce((a, b) => a + b, 0);
-        if (sum <= 19 && !litAmounts.includes(sum)) {
-          setLitAmounts((prev) => [...prev, sum]);
-        }
-      }
+      if (ignoreCoinClick()) return;
+      dropFairCoin(c);
     };
 
     const toggleImpossible = (n: number) => {
@@ -145,12 +181,21 @@ export const MathWorkbenchBoard: React.FC<BoardEngineProps> = ({
 
     return (
       <div className="space-y-4">
-        <div className="rounded-2xl bg-[#FAF9F6] p-4 space-y-3">
+        {coinDrag && (
+          <div
+            data-drag-ghost="true"
+            className="fixed z-50 pointer-events-none -translate-x-1/2 -translate-y-1/2 drop-shadow-lg scale-110"
+            style={{ left: coinDrag.x, top: coinDrag.y }}
+          >
+            <UkCoinSketch pence={coinDrag.payload.pence} size={50} />
+          </div>
+        )}
+        <div className="rounded-2xl bg-[#FAF9F6] border border-stone-200 p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-bold text-[#1E293B]">
-              1. Coin Tester — tap any 3 British coins to light up makeable totals:
+              1. Coin Tester — drag or tap any 3 British coins into the slots to light up makeable totals:
             </span>
-            <span className="font-mono text-xs font-bold text-[#0F766E]">
+            <span className="font-mono text-xs font-bold text-[#0F766E] tabular-nums">
               {fairCoins.length ? fairCoins.map((c) => `${c}p`).join(' + ') : 'Pick 3 coins'}{' '}
               {fairCoins.length === 3
                 ? `= ${fairCoins.reduce((a, b) => a + b, 0)}p`
@@ -163,9 +208,10 @@ export const MathWorkbenchBoard: React.FC<BoardEngineProps> = ({
                 <button
                   key={c}
                   type="button"
+                  onPointerDown={(e) => startCoinDrag(e, { pence: c })}
                   onClick={() => addCoin(c)}
-                  className="tactile-btn p-1 rounded-full hover:scale-105 transition-transform"
-                  aria-label={`Add ${c}p coin`}
+                  className="tactile-btn touch-none p-1 rounded-full hover:scale-105 transition-transform cursor-grab active:cursor-grabbing"
+                  aria-label={`Drag or tap ${c}p coin`}
                 >
                   <UkCoinSketch pence={c} size={48} />
                 </button>
@@ -178,19 +224,44 @@ export const MathWorkbenchBoard: React.FC<BoardEngineProps> = ({
                 Clear 3
               </button>
             </div>
-            <div className="flex items-center gap-1.5 min-h-[44px] px-3 py-1.5 rounded-xl bg-white">
-              {[0, 1, 2].map((slot) =>
-                fairCoins[slot] !== undefined ? (
-                  <div key={`${slot}-${fairCoins[slot]}`} className="animate-tile-pop">
-                    <UkCoinSketch pence={fairCoins[slot]} size={34} />
-                  </div>
+            <div
+              data-drop-zone="fair-tray"
+              className={`flex items-center gap-2 min-h-[52px] px-3.5 py-1.5 rounded-xl border-2 transition-colors ${
+                coinDrag?.hoveredZoneId === 'fair-tray'
+                  ? 'border-[#0D9488] bg-[#CCFBF1]/45'
+                  : 'border-dashed border-stone-300 bg-white'
+              }`}
+            >
+              {[0, 1, 2].map((slot) => {
+                const hovered = coinDrag?.hoveredZoneId === `fair-slot-${slot}`;
+                return fairCoins[slot] !== undefined ? (
+                  <button
+                    key={`${slot}-${fairCoins[slot]}`}
+                    type="button"
+                    data-drop-zone={`fair-slot-${slot}`}
+                    onClick={() => {
+                      soundFx.tap();
+                      setFairCoins((prev) => prev.filter((_, i) => i !== slot));
+                    }}
+                    className={`animate-coin-drop rounded-full transition-transform ${
+                      hovered ? 'scale-110 ring-2 ring-[#0D9488]' : ''
+                    }`}
+                    title="Tap to remove coin"
+                  >
+                    <UkCoinSketch pence={fairCoins[slot]} size={38} />
+                  </button>
                 ) : (
                   <span
                     key={slot}
-                    className="w-8 h-8 rounded-full border-2 border-dashed border-slate-300 inline-block"
-                  />
-                ),
-              )}
+                    data-drop-zone={`fair-slot-${slot}`}
+                    className={`w-9 h-9 rounded-full border-2 border-dashed inline-flex items-center justify-center text-[10px] font-mono text-slate-400 transition-colors ${
+                      hovered ? 'border-[#0D9488] bg-[#CCFBF1]/50 scale-110' : 'border-slate-300'
+                    }`}
+                  >
+                    {slot + 1}
+                  </span>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -374,22 +445,33 @@ export const MathWorkbenchBoard: React.FC<BoardEngineProps> = ({
       {
         title: 'Challenge 1: How many Little Boots (2) match 4 Middle Boots (3)?',
         targetUnits: 12,
+        targetCount: 4,
+        targetUnitSize: 3,
+        targetBootKind: 'middle' as const,
         targetDesc: '4 Middle Boots (4 × 3 = 12 units)',
         unitSize: 2,
         unitName: 'Little Boot',
+        playerBootKind: 'little' as const,
         answerCount: 6,
       },
       {
         title: 'Challenge 2: How many Middle Boots (3) match 3 Big Boots (5)?',
         targetUnits: 15,
+        targetCount: 3,
+        targetUnitSize: 5,
+        targetBootKind: 'big' as const,
         targetDesc: '3 Big Boots (3 × 5 = 15 units)',
         unitSize: 3,
         unitName: 'Middle Boot',
+        playerBootKind: 'middle' as const,
         answerCount: 5,
       },
     ] as const;
     const st = stages[bootStage];
     const currentUnits = bootCount * st.unitSize;
+    const pxPerUnit = 26;
+    const rulerUnits = 18;
+    const isExact = currentUnits === st.targetUnits;
 
     return (
       <div className="space-y-4">
@@ -416,30 +498,84 @@ export const MathWorkbenchBoard: React.FC<BoardEngineProps> = ({
 
         <p className="text-sm font-bold text-[#1E293B] text-center">{st.title}</p>
 
-        <div className="space-y-3 bg-[#FAF9F6] rounded-2xl p-4">
-          <div className="space-y-1">
-            <div className="text-xs font-semibold text-slate-600">
-              Target Track: {st.targetDesc}
+        <div className="bg-[#FAF9F6] rounded-2xl border border-stone-200 p-4 overflow-x-auto">
+          <div className="min-w-[476px] space-y-3">
+            {/* Target Boot Row */}
+            <div className="space-y-1">
+              <div className="text-xs font-semibold text-slate-600 flex justify-between">
+                <span>Target Row: {st.targetDesc}</span>
+                <span className="font-mono font-bold text-[#92400E] tabular-nums">
+                  {st.targetUnits} units
+                </span>
+              </div>
+              <div className="flex items-end">
+                {Array.from({ length: st.targetCount }).map((_, idx) => (
+                  <BootSvg
+                    key={idx}
+                    kind={st.targetBootKind}
+                    unitWidthPx={st.targetUnitSize * pxPerUnit}
+                  />
+                ))}
+              </div>
             </div>
-            <div className="h-7 rounded-lg bg-[#FEF3C7] border-2 border-[#D97706] flex items-center justify-center font-mono text-xs font-bold text-[#92400E]" style={{ width: `${(st.targetUnits / 18) * 100}%` }}>
-              {st.targetUnits} units
-            </div>
-          </div>
 
-          <div className="space-y-1">
-            <div className="text-xs font-semibold text-[#0F766E]">
-              Your Row: {bootCount} × {st.unitName} ({st.unitSize} each) = {currentUnits} units
+            {/* Sketchbook Wooden Ruler Track (0..18 units) */}
+            <div className="relative h-7 rounded-lg bg-[#FEF3C7]/85 border-2 border-[#1E293B] flex items-end overflow-hidden" style={{ width: `${rulerUnits * pxPerUnit}px` }}>
+              {Array.from({ length: rulerUnits + 1 }).map((_, u) => {
+                const isMajor = u % 3 === 0;
+                const isTargetTick = u === st.targetUnits;
+                return (
+                  <div
+                    key={u}
+                    className="absolute bottom-0 flex flex-col items-center"
+                    style={{ left: `${u * pxPerUnit}px`, transform: 'translateX(-50%)' }}
+                  >
+                    {isMajor && u > 0 && u < rulerUnits && (
+                      <span
+                        className={`font-mono text-[9px] font-bold leading-none mb-0.5 ${
+                          isTargetTick ? 'text-[#0F766E]' : 'text-[#78350F]'
+                        }`}
+                      >
+                        {u}
+                      </span>
+                    )}
+                    <div
+                      className={
+                        isTargetTick
+                          ? 'w-0.5 h-3.5 bg-[#0D9488]'
+                          : isMajor
+                            ? 'w-0.5 h-3 bg-[#1E293B]'
+                            : 'w-px h-2 bg-[#92400E]/60'
+                      }
+                    />
+                  </div>
+                );
+              })}
             </div>
-            <div className="flex gap-1">
-              {Array.from({ length: bootCount }).map((_, idx) => (
-                <div
-                  key={idx}
-                  className="h-7 rounded-lg bg-[#CCFBF1] border-2 border-[#0D9488] flex items-center justify-center font-mono text-[11px] font-bold text-[#0F766E]"
-                  style={{ width: `${(st.unitSize / 18) * 100}%`, minWidth: '28px' }}
+
+            {/* Learner's Boot Row */}
+            <div className="space-y-1">
+              <div className="text-xs font-semibold flex justify-between">
+                <span className={isExact ? 'text-[#0D9488] font-bold' : 'text-[#0F766E]'}>
+                  Your Row: {bootCount} × {st.unitName} ({st.unitSize} each)
+                </span>
+                <span
+                  className={`font-mono font-bold tabular-nums ${
+                    isExact ? 'text-[#0D9488]' : 'text-slate-700'
+                  }`}
                 >
-                  {st.unitSize}
-                </div>
-              ))}
+                  {isExact ? '✓ ' : ''}{currentUnits} / {st.targetUnits} units
+                </span>
+              </div>
+              <div className="flex items-end min-h-[54px]">
+                {Array.from({ length: bootCount }).map((_, idx) => (
+                  <BootSvg
+                    key={idx}
+                    kind={st.playerBootKind}
+                    unitWidthPx={st.unitSize * pxPerUnit}
+                  />
+                ))}
+              </div>
             </div>
           </div>
         </div>
@@ -976,28 +1112,62 @@ export const MathWorkbenchBoard: React.FC<BoardEngineProps> = ({
     return (
       <div className="space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div className="rounded-2xl border border-[#0D9488]/40 bg-white p-4 space-y-2">
-            <div className="text-sm font-bold text-[#1E293B]">Item 1: Bought for £60 (+20%)</div>
-            <div className="h-4 rounded-full bg-[#CCFBF1] overflow-hidden flex">
-              <div className="bg-[#0D9488] h-full w-5/6" />
-              <div className="bg-[#14B8A6] h-full w-1/6" />
+          {/* Puppy: £60 + 20% (5 chunks of £12 + 1 chunk of £12) */}
+          <div className="rounded-2xl border border-[#0D9488]/40 bg-white p-4 space-y-2.5">
+            <div className="flex items-center gap-3">
+              <PetAnimalSvg kind="puppy" size={50} />
+              <div>
+                <div className="text-sm font-bold text-[#1E293B]">Puppy: Bought for £60</div>
+                <div className="text-xs font-semibold text-[#0F766E]">Sold at +20% profit</div>
+              </div>
+            </div>
+            <div className="grid grid-cols-6 gap-1">
+              {[0, 1, 2, 3, 4].map((chunk) => (
+                <div
+                  key={chunk}
+                  className="h-8 rounded-lg bg-[#CCFBF1] border-2 border-[#0F766E] flex items-center justify-center font-mono text-[10px] font-bold text-[#0F766E]"
+                >
+                  {petPercentRevealed ? '£12' : '20%'}
+                </div>
+              ))}
+              <div className="h-8 rounded-lg bg-[#0D9488] border-2 border-[#1E293B] flex items-center justify-center font-mono text-[10px] font-bold text-white animate-tile-pop">
+                {petPercentRevealed ? '+£12' : '+20%'}
+              </div>
             </div>
             <div className="text-xs font-mono text-[#0F766E]">
               {petPercentRevealed
-                ? '10% = £6 → +20% = +£12 → Sold for £72'
-                : 'Tap "Calculate 20% Bars" to see +20% of £60'}
+                ? '5 × £12 = £60 → +1 chunk (+£12) → Sold for £72'
+                : '5 equal 20% chunks make £60 — add 1 chunk for +20%'}
             </div>
           </div>
 
-          <div className="rounded-2xl border border-[#E11D48]/40 bg-white p-4 space-y-2">
-            <div className="text-sm font-bold text-[#1E293B]">Item 2: Bought for £60 (−20%)</div>
-            <div className="h-4 rounded-full bg-[#FEE2E2] overflow-hidden flex">
-              <div className="bg-[#E11D48] h-full w-4/6" />
+          {/* Kitten: £60 - 20% (5 chunks of £12 minus 1 chunk of £12) */}
+          <div className="rounded-2xl border border-[#E11D48]/40 bg-white p-4 space-y-2.5">
+            <div className="flex items-center gap-3">
+              <PetAnimalSvg kind="kitten" size={50} />
+              <div>
+                <div className="text-sm font-bold text-[#1E293B]">Kitten: Bought for £60</div>
+                <div className="text-xs font-semibold text-[#9F1239]">Sold at −20% loss</div>
+              </div>
+            </div>
+            <div className="grid grid-cols-6 gap-1">
+              {[0, 1, 2, 3].map((chunk) => (
+                <div
+                  key={chunk}
+                  className="h-8 rounded-lg bg-[#FFE4E6] border-2 border-[#BE123C] flex items-center justify-center font-mono text-[10px] font-bold text-[#9F1239]"
+                >
+                  {petPercentRevealed ? '£12' : '20%'}
+                </div>
+              ))}
+              <div className="h-8 rounded-lg bg-slate-50 border-2 border-dashed border-[#E11D48] flex items-center justify-center font-mono text-[10px] font-bold text-[#E11D48]">
+                {petPercentRevealed ? '−£12' : '−20%'}
+              </div>
+              <div className="h-8" />
             </div>
             <div className="text-xs font-mono text-[#9F1239]">
               {petPercentRevealed
-                ? '10% = £6 → −20% = −£12 → Sold for £48'
-                : 'Tap "Calculate 20% Bars" to see −20% of £60'}
+                ? '5 × £12 = £60 → −1 chunk (−£12) → Sold for £48'
+                : '5 equal 20% chunks make £60 — lose 1 chunk for −20%'}
             </div>
           </div>
         </div>
@@ -1008,13 +1178,13 @@ export const MathWorkbenchBoard: React.FC<BoardEngineProps> = ({
             onClick={() => {
               onMarkMove();
               soundFx.pop();
-              setPetPercentRevealed(true);
+              setPetPercentRevealed((v) => !v);
             }}
             className="tactile-btn min-h-[44px] px-5 rounded-xl border border-slate-300 bg-[#FAF9F6] text-xs font-semibold text-[#1E293B]"
           >
             {petPercentRevealed
               ? 'Total Paid: £120 · Total Received: £72 + £48 = £120'
-              : 'Calculate 20% Bar Breakdown'}
+              : 'Reveal £12 Chunk Breakdown'}
           </button>
         </div>
 
@@ -1055,15 +1225,47 @@ export const MathWorkbenchBoard: React.FC<BoardEngineProps> = ({
   if (mode === 'slick_jim') {
     const rounds = [
       {
-        title: 'Round 1: Crisps Multi-Packs',
-        left: { name: 'Deal A: 4 packs for £1.00', unit: '100p ÷ 4 = 25p per pack', winner: false },
-        right: { name: 'Deal B: 5 packs for £1.20', unit: '120p ÷ 5 = 24p per pack', winner: true },
+        title: 'Round 1: Crisps Multi-Packs — which shelf deal is cheaper per pack?',
+        inspectLabel: 'Inspect 1 pack',
+        kind: 'crisps' as const,
+        left: {
+          id: 'r1-a',
+          name: 'Deal A: 4 packs for £1.00',
+          qty: 4,
+          priceTag: '£1.00',
+          unit: '100p ÷ 4 = 25p per pack',
+          winner: false,
+        },
+        right: {
+          id: 'r1-b',
+          name: 'Deal B: 5 packs for £1.20',
+          qty: 5,
+          priceTag: '£1.20',
+          unit: '120p ÷ 5 = 24p per pack',
+          winner: true,
+        },
         way: 'R1: 5 packs £1.20 (24p ea)',
       },
       {
-        title: 'Round 2: Cereal Boxes',
-        left: { name: 'Deal A: 300g for £1.50', unit: '150p ÷ 3 = 50p per 100g', winner: false },
-        right: { name: 'Deal B: 500g for £2.40', unit: '240p ÷ 5 = 48p per 100g', winner: true },
+        title: 'Round 2: Cereal Boxes — which box is cheaper per 100g?',
+        inspectLabel: 'Inspect 100g',
+        kind: 'cereal' as const,
+        left: {
+          id: 'r2-a',
+          name: 'Deal A: 300g for £1.50',
+          qty: 3,
+          priceTag: '£1.50',
+          unit: '150p ÷ 3 = 50p per 100g',
+          winner: false,
+        },
+        right: {
+          id: 'r2-b',
+          name: 'Deal B: 500g for £2.40',
+          qty: 5,
+          priceTag: '£2.40',
+          unit: '240p ÷ 5 = 48p per 100g',
+          winner: true,
+        },
         way: 'R2: 500g £2.40 (48p/100g)',
       },
     ] as const;
@@ -1093,29 +1295,107 @@ export const MathWorkbenchBoard: React.FC<BoardEngineProps> = ({
 
         <p className="text-sm font-bold text-[#1E293B] text-center">{r.title}</p>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {[r.left, r.right].map((deal) => (
-            <button
-              key={deal.name}
-              type="button"
-              onClick={() => {
-                onMarkMove();
-                if (deal.winner) {
-                  onDiscovery(r.way, `Smart shopping! ${deal.name} wins at ${deal.unit}!`);
-                  if (jimRound === 0) setJimRound(1);
-                } else {
-                  onNudge(`Compare unit prices carefully! ${deal.unit} is slightly dearer per unit.`, 'thinking');
-                }
-              }}
-              className="tactile-btn rounded-2xl border-2 border-slate-300 bg-white p-5 text-left hover:border-[#0D9488] space-y-2"
-            >
-              <div className="text-base font-bold text-[#1E293B]">{deal.name}</div>
-              <div className="font-mono text-xs text-[#0F766E] bg-[#F3F2EE] rounded-lg px-2.5 py-1.5 inline-block">
-                Unit price: {deal.unit}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {[r.left, r.right].map((deal) => {
+            const inspected = Boolean(jimInspected[deal.id]);
+            return (
+              <div
+                key={deal.id}
+                className="rounded-2xl border-2 border-slate-200 bg-[#FAF9F6] p-4 flex flex-col justify-between gap-3"
+              >
+                {/* Illustrated Shop Shelf Item */}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-end gap-1" aria-hidden="true">
+                    {r.kind === 'crisps'
+                      ? Array.from({ length: deal.qty }).map((_, idx) => (
+                          <svg key={idx} width="26" height="36" viewBox="0 0 28 38">
+                            <path
+                              d="M 4 5 L 24 5 L 22 33 L 6 33 Z"
+                              fill={deal.id.endsWith('a') ? '#FEF3C7' : '#CCFBF1'}
+                              stroke="#1E293B"
+                              strokeWidth="2"
+                              strokeLinejoin="round"
+                            />
+                            <circle cx="14" cy="19" r="5" fill="#F59E0B" stroke="#1E293B" strokeWidth="1.4" />
+                          </svg>
+                        ))
+                      : (
+                          <svg width={deal.qty === 3 ? 52 : 68} height="54" viewBox="0 0 68 56">
+                            <rect
+                              x="4"
+                              y="6"
+                              width={deal.qty === 3 ? 44 : 60}
+                              height="46"
+                              rx="5"
+                              fill={deal.id.endsWith('a') ? '#FEF3C7' : '#E0F2FE'}
+                              stroke="#1E293B"
+                              strokeWidth="2.2"
+                            />
+                            <text
+                              x={deal.qty === 3 ? 26 : 34}
+                              y="33"
+                              textAnchor="middle"
+                              fontSize="12"
+                              fontWeight="800"
+                              fill="#1E293B"
+                              fontFamily="JetBrains Mono, monospace"
+                            >
+                              {deal.qty * 100}g
+                            </text>
+                          </svg>
+                        )}
+                  </div>
+                  <span className="font-mono text-xl font-extrabold text-[#1E293B] bg-white border-2 border-[#1E293B] rounded-xl px-3 py-1 tabular-nums">
+                    {deal.priceTag}
+                  </span>
+                </div>
+
+                <div className="text-base font-bold text-[#1E293B]">{deal.name}</div>
+
+                {/* Opt-in unit breakdown (never pre-spoiled!) */}
+                <div className="flex items-center justify-between gap-2">
+                  {inspected ? (
+                    <span className="font-mono text-xs font-bold text-[#0F766E] bg-[#CCFBF1]/45 border border-[#0D9488]/30 rounded-lg px-2.5 py-1.5">
+                      {deal.unit}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onMarkMove();
+                        soundFx.tap();
+                        setJimInspected((prev) => ({ ...prev, [deal.id]: true }));
+                      }}
+                      className="tactile-btn min-h-[38px] px-3 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-600 hover:border-[#D97706] inline-flex items-center gap-1.5"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>{r.inspectLabel}</span>
+                    </button>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    onMarkMove();
+                    if (deal.winner) {
+                      onDiscovery(r.way, `Smart shopping! ${deal.name} wins at ${deal.unit}!`);
+                      if (jimRound === 0) setJimRound(1);
+                    } else {
+                      onNudge(
+                        `Work out the price per ${r.kind === 'crisps' ? '1 pack' : '100g'} for both deals — ${deal.name} costs slightly more per unit!`,
+                        'thinking',
+                      );
+                    }
+                  }}
+                  className="tactile-btn min-h-[46px] w-full rounded-xl bg-[#0D9488] text-white text-sm font-semibold hover:bg-[#0F766E] inline-flex items-center justify-center gap-1.5"
+                >
+                  <Check className="w-4 h-4" />
+                  <span>Choose Better Value</span>
+                </button>
               </div>
-              <div className="text-xs font-semibold text-slate-500">Tap if this is Better Value</div>
-            </button>
-          ))}
+            );
+          })}
         </div>
       </div>
     );
@@ -1123,16 +1403,16 @@ export const MathWorkbenchBoard: React.FC<BoardEngineProps> = ({
 
   // ---------------- MODE 10: COLA IN THE BATH (#80) ----------------
   if (mode === 'cola_bath') {
-    const exactCansForChoice = Math.round(bathLitres / 0.33);
-
     return (
       <div className="space-y-4">
-        <div className="bg-[#FAF9F6] rounded-2xl p-4 space-y-3">
+        <div className="bg-[#FAF9F6] rounded-2xl border border-stone-200 p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="font-bold text-[#1E293B]">
-              1. Pick a realistic family bathtub volume (normally 150–200 L):
+              1. Measure a realistic family bathtub volume (normally 150–200 L):
             </span>
-            <span className="font-mono text-base font-bold text-[#0F766E]">{bathLitres} litres</span>
+            <span className="font-mono text-base font-bold text-[#0F766E] tabular-nums">
+              {bathLitres} litres
+            </span>
           </div>
           <ColaBathtubSvg litres={bathLitres} maxLitres={220} />
           <input
@@ -1143,53 +1423,59 @@ export const MathWorkbenchBoard: React.FC<BoardEngineProps> = ({
             value={bathLitres}
             onChange={(e) => {
               onMarkMove();
-              const nextL = Number(e.target.value);
-              setBathLitres(nextL);
-              setCanEstimate(String(Math.round(nextL / 0.33)));
+              setBathLitres(Number(e.target.value));
             }}
             aria-label="Bathtub volume in litres"
             className="w-full accent-[#0D9488]"
           />
-          <div className="text-center font-mono text-xs font-bold text-[#1E293B]">
-            {bathLitres} L ÷ 0.33 L per can ≈ <span className="text-[#0F766E]">{exactCansForChoice} cans</span>
+          <div className="flex justify-between font-mono text-[11px] text-slate-500">
+            <span>120 L (shallow)</span>
+            <span>170 L (typical)</span>
+            <span>220 L (deep)</span>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-center gap-3">
-          <label className="text-xs font-bold text-[#1E293B]" htmlFor="cola-est">
-            Your final estimate (cans):
-          </label>
-          <input
-            id="cola-est"
-            type="number"
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
+          <ColaCanStackSvg cans={canEstimate} />
+          <TactileDialStepper
+            label="2. Your Cola Can Estimate"
             value={canEstimate}
-            onChange={(e) => {
+            unit="cans"
+            min={100}
+            max={900}
+            smallStep={5}
+            bigStep={25}
+            quickPicks={[300, 450, 500, 600, 750]}
+            helperText={`Hint: 1 litre ≈ 3 cans (330 ml each). How many cans fill ${bathLitres} L?`}
+            onChange={(next) => {
               onMarkMove();
-              setCanEstimate(e.target.value);
+              soundFx.tap();
+              setCanEstimate(next);
             }}
-            className="w-28 min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white font-mono text-base font-bold text-center"
           />
+        </div>
+
+        <div className="flex justify-center">
           <button
             type="button"
             onClick={() => {
               onMarkMove();
-              const n = Number(canEstimate);
-              if (n >= 450 && n <= 620) {
+              if (canEstimate >= 450 && canEstimate <= 620) {
                 onDiscovery(
-                  `~${n} cans (${bathLitres}L bath)`,
-                  `Great Fermi estimation! About ${n} cans (~${bathLitres} litres) sits right in the realistic bathtub range (450–620 cans)!`,
+                  `~${canEstimate} cans (${bathLitres}L bath)`,
+                  `Great Fermi estimation! About ${canEstimate} cans (~${bathLitres} litres) sits right in the realistic bathtub range (450–620 cans)!`,
                 );
               } else {
                 onNudge(
-                  `A standard family bathtub holds 150–200 litres (~3 cans per litre), which gives between 450 and 620 cans. Adjust your bath volume or estimate!`,
+                  `Think: a family bath holds 150–200 litres and 3 cans fill about 1 litre! Try multiplying ${bathLitres} × 3.`,
                   'thinking',
                 );
               }
             }}
-            className="tactile-btn min-h-[46px] px-6 rounded-xl bg-[#0D9488] text-white text-sm font-semibold hover:bg-[#0F766E] inline-flex items-center gap-2"
+            className="tactile-btn min-h-[48px] px-7 rounded-xl bg-[#0D9488] text-white text-sm font-semibold hover:bg-[#0F766E] inline-flex items-center gap-2"
           >
             <Check className="w-4 h-4" />
-            <span>Submit Estimate</span>
+            <span>Submit Estimate ({canEstimate} cans)</span>
           </button>
         </div>
       </div>

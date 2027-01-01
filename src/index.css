@@ -102,6 +102,18 @@
   100% { transform: scale(1) rotate(0deg); }
 }
 
+@keyframes coinDrop {
+  0% { transform: translateY(-10px) scale(0.92); opacity: 0.7; }
+  65% { transform: translateY(2px) scale(1.04); opacity: 1; }
+  100% { transform: translateY(0) scale(1); opacity: 1; }
+}
+
+@keyframes scaleSettle {
+  0% { transform: scale(0.96); }
+  60% { transform: scale(1.03); }
+  100% { transform: scale(1); }
+}
+
 .animate-bob {
   animation: gentleBob 2.8s cubic-bezier(0.37, 0, 0.63, 1) infinite;
 }
@@ -116,6 +128,14 @@
 
 .animate-tile-pop {
   animation: tilePop 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-coin-drop {
+  animation: coinDrop 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-scale-settle {
+  animation: scaleSettle 190ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .animate-nudge-shake {
@@ -145,16 +165,29 @@
   box-shadow: 0 0 0 #CBD5E1;
 }
 
+/* Shared clue-to-board warm marigold link highlight */
+.clue-linked-ring {
+  box-shadow: 0 0 0 2.5px #D97706, 0 6px 16px rgba(217, 119, 6, 0.16);
+  transform: translateY(-2px);
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 150ms ease, border-color 150ms ease;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-bob,
   .animate-hop,
   .animate-wiggle,
   .animate-tile-pop,
+  .animate-coin-drop,
+  .animate-scale-settle,
   .animate-nudge-shake,
   .animate-beam-pulse,
   .animate-starburst,
   .animate-die-tumble {
     animation: none !important;
+  }
+
+  .clue-linked-ring {
+    transform: none !important;
   }
 }
 

@@ -21,7 +21,15 @@ import { BalanceBarsBoard } from './boards/BalanceBarsBoard';
 import { GridLabBoard } from './boards/GridLabBoard';
 import { LogicSimBoard } from './boards/LogicSimBoard';
 import { MathWorkbenchBoard } from './boards/MathWorkbenchBoard';
-import { CelebrationStarburst } from './boards/SketchProps';
+import {
+  BeanBagBucketSvg,
+  BeanBagSvg,
+  BirdNestSvg,
+  CatIllustrationSvg,
+  CelebrationStarburst,
+  MiniCatBalanceScaleSvg,
+  MonkeyBasketSvg,
+} from './boards/SketchProps';
 import { TileGraphBoard } from './boards/TileGraphBoard';
 import { PrintPreviewModal } from './PrintableWorksheet';
 import { RoughNotesOverlay } from './RoughNotesOverlay';
@@ -36,7 +44,8 @@ type PuzzleDragPayload =
   | { kind: 'shop_shelf'; value: number; isStamps: boolean }
   | { kind: 'shop_tray'; idx: number; value: number; isStamps: boolean }
   | { kind: 'sym_tile'; fromIdx: number; color: SymColor }
-  | { kind: 'bucket_unit'; fromIdx: number; amount: 1 | 2; itemLabel: string };
+  | { kind: 'bucket_unit'; fromIdx: number; amount: 1 | 2; itemLabel: string }
+  | { kind: 'bean_bag' };
 
 const SYM_STYLE_MAP: Record<SymColor, { bg: string; border: string; text: string; letter: string; name: string }> = {
   red: { bg: '#FEE2E2', border: '#E11D48', text: '#9F1239', letter: 'R', name: 'Red' },
@@ -147,6 +156,8 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
   const [detCaseIdx, setDetCaseIdx] = useState<number>(0);
   const [detTens, setDetTens] = useState<number>(3);
   const [detUnits, setDetUnits] = useState<number>(5);
+  // Shared live clue-to-board focus index (Coin Rail, Kieron's Cats, Dan the Detective)
+  const [activeClueIdx, setActiveClueIdx] = useState<number | null>(null);
 
   // Growth-mindset stars: full 3★ for independent solves OR strategy nudges (Clues 1–2); 2★ if Worked Example (Step 3) is opened
   const starsEarned = useMemo(() => {
@@ -419,6 +430,22 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
             }
             break;
           }
+          case 'bean_bag': {
+            if (zoneId && zoneId.startsWith('bean-bucket-')) {
+              const bucketVal = Number(zoneId.replace('bean-bucket-', ''));
+              const maxThrows =
+                (puzzle.config.exactPick as number | undefined) ??
+                (puzzle.config.pickCount as number | undefined) ??
+                3;
+              if (!Number.isNaN(bucketVal)) {
+                soundFx.hop();
+                markBoardMove();
+                setMood('idle');
+                setPickedNums((prev) => (prev.length < maxThrows ? [...prev, bucketVal] : prev));
+              }
+            }
+            break;
+          }
         }
       },
     });
@@ -631,6 +658,73 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
               );
             })}
           </div>
+        ) : allowRepeat ? (
+          <div className="space-y-5 py-2">
+            {/* Draggable Bean-Bag Pouch */}
+            <div className="flex flex-wrap items-center justify-center gap-4 rounded-2xl border border-stone-200 bg-[#FAF9F6] px-4 py-3">
+              <div className="flex items-center gap-2">
+                {Array.from({ length: exactPick ?? 3 }).map((_, bagIdx) => {
+                  const thrown = bagIdx < pickedNums.length;
+                  const canDragBag = !thrown;
+                  return (
+                    <div
+                      key={bagIdx}
+                      onPointerDown={(e) => {
+                        if (canDragBag) startPointerDrag(e, { kind: 'bean_bag' });
+                      }}
+                      title={canDragBag ? 'Drag this bean-bag into a bucket, or tap any bucket' : 'Already thrown'}
+                      className={`touch-none select-none rounded-xl border-2 px-2.5 py-2 transition-all ${
+                        thrown
+                          ? 'border-dashed border-stone-300 bg-stone-100/70 opacity-35'
+                          : 'cursor-grab active:cursor-grabbing border-teal-600/40 bg-white hover:-translate-y-0.5 shadow-sm'
+                      }`}
+                    >
+                      <BeanBagSvg size={42} />
+                    </div>
+                  );
+                })}
+              </div>
+              <p className="text-xs text-slate-600 max-w-xs text-center sm:text-left">
+                {pickedNums.length < (exactPick ?? 3)
+                  ? 'Drag a bean-bag into any bucket below — or tap a bucket to toss!'
+                  : 'All bean-bags thrown! Tap Check Buckets or Clear to try another score.'}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 max-w-xl mx-auto">
+              {items.map((card) => {
+                const countHere = pickedNums.filter((x) => x === card).length;
+                const isDropHover =
+                  dragState?.payload.kind === 'bean_bag' &&
+                  dragState.hoveredZoneId === `bean-bucket-${card}`;
+                return (
+                  <button
+                    key={card}
+                    type="button"
+                    data-drop-zone={`bean-bucket-${card}`}
+                    onClick={() => {
+                      if (shouldIgnoreClick()) return;
+                      toggleItem(card);
+                    }}
+                    className={`tactile-btn rounded-2xl border-2 p-3 flex flex-col items-center gap-1 transition-all ${
+                      isDropHover
+                        ? 'border-amber-500 bg-amber-50/70 clue-linked-ring scale-[1.03]'
+                        : countHere > 0
+                          ? 'border-[#0D9488] bg-[#CCFBF1]/30 shadow-sm'
+                          : dragState?.payload.kind === 'bean_bag'
+                            ? 'border-dashed border-[#0D9488]/70 bg-white'
+                            : 'border-stone-300 bg-white hover:border-slate-700'
+                    }`}
+                  >
+                    <BeanBagBucketSvg value={card} count={countHere} highlighted={isDropHover} />
+                    <span className="font-mono text-xs font-bold text-slate-700 tabular-nums">
+                      {isDropHover ? 'Drop bag!' : countHere > 0 ? `×${countHere} in bucket` : `Bucket ${card}`}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         ) : (
           <div className={`grid gap-3 py-4 ${items.length <= 4 ? 'grid-cols-4 max-w-md mx-auto' : 'grid-cols-4 sm:grid-cols-5'}`}>
             {items.map((card) => {
@@ -649,13 +743,7 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
                 >
                   <span>{card}</span>
                   <span className="text-[11px] font-sans font-medium text-slate-500 mt-1">
-                    {allowRepeat
-                      ? countHere > 0
-                        ? `×${countHere} thrown`
-                        : 'Throw'
-                      : active
-                        ? 'Picked'
-                        : 'Tap'}
+                    {active ? 'Picked ✓' : 'Tap'}
                   </span>
                 </button>
               );
@@ -1011,9 +1099,11 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
             </div>
           );
         })()}
-        <p className="text-center text-xs text-slate-500">
-          Drag {isStamps ? 'stamps' : 'coins'} into the {isStamps ? 'parcel' : 'tray'} (or tap to add). Drag out or tap a placed piece to remove it.
-        </p>
+        {coinTray.length > 0 && (
+          <p className="text-center text-xs text-slate-500">
+            Drag out or tap any placed {isStamps ? 'stamp' : 'coin'} to remove it.
+          </p>
+        )}
       </div>
     );
   };
@@ -1043,16 +1133,44 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
     const draggingRailIdx =
       dragState?.payload.kind === 'rail_coin' ? dragState.payload.fromIdx : null;
 
+    const railClues = [
+      {
+        idx: 0,
+        label: '1. First three coins total 27p',
+        slots: [0, 1, 2],
+        reading: `${firstThree}p`,
+        matched: firstThree === 27,
+      },
+      {
+        idx: 1,
+        label: '2. Last three coins total 31p',
+        slots: [2, 3, 4],
+        reading: `${lastThree}p`,
+        matched: lastThree === 31,
+      },
+      {
+        idx: 2,
+        label: '3. Last coin is DOUBLE the first coin',
+        slots: [0, 4],
+        reading: `${railCoins[0]}p → ${railCoins[4]}p`,
+        matched: doubleCheck,
+      },
+    ];
+    const highlightedSlots = new Set<number>(
+      activeClueIdx !== null ? (railClues[activeClueIdx]?.slots ?? []) : [],
+    );
+
     return (
       <div className="space-y-6">
         <p className="text-sm text-slate-600">
-          Drag any coin onto another slot to swap them — or tap one coin, then another.
+          Drag any coin onto another slot to swap them — or hover/tap a clue below to spotlight its coins.
         </p>
 
         <div className="grid grid-cols-5 gap-2 sm:gap-3 py-4">
           {railCoins.map((val, idx) => {
             const selected = selectedRailIdx === idx;
             const isSource = draggingRailIdx === idx;
+            const isClueLinked = highlightedSlots.has(idx);
             const isDropHover =
               draggingRailIdx !== null &&
               draggingRailIdx !== idx &&
@@ -1071,53 +1189,55 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
                     ? 'border-dashed border-slate-300 bg-slate-50 opacity-40 scale-95'
                     : isDropHover
                       ? 'border-[#0D9488] bg-[#CCFBF1]/60 ring-2 ring-[#0D9488]/35 scale-[1.04]'
-                      : selected
-                        ? 'border-[#0D9488] bg-[#CCFBF1]/50 -translate-y-1'
-                        : 'border-slate-300 bg-white hover:border-slate-800'
+                      : isClueLinked
+                        ? 'border-amber-500 bg-amber-50/70 clue-linked-ring'
+                        : selected
+                          ? 'border-[#0D9488] bg-[#CCFBF1]/50 -translate-y-1'
+                          : 'border-slate-300 bg-white hover:border-slate-800'
                 }`}
               >
-                <span className="text-[11px] font-mono text-slate-500">
+                <span className={`text-[11px] font-mono ${isClueLinked ? 'font-bold text-amber-800' : 'text-slate-500'}`}>
                   {isDropHover ? 'Swap' : `Slot ${idx + 1}`}
                 </span>
-                <UkCoinSketch pence={val} size={52} selected={selected || isDropHover} />
+                <UkCoinSketch pence={val} size={52} selected={selected || isDropHover || isClueLinked} />
               </button>
             );
           })}
         </div>
 
-        <div className="space-y-2.5 bg-[#F3F2EE] p-4 rounded-xl text-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-slate-700">1. First three coins total 27p</span>
-            <span
-              className={`font-mono font-semibold tabular-nums ${
-                firstThree === 27 ? 'text-[#0D9488]' : 'text-slate-600'
-              }`}
-            >
-              {firstThree}p {firstThree === 27 ? '✓ Match' : ''}
-            </span>
-          </div>
-          <div className="flex items-center justify-between">
-            <span className="text-slate-700">2. Last three coins total 31p</span>
-            <span
-              className={`font-mono font-semibold tabular-nums ${
-                lastThree === 31 ? 'text-[#0D9488]' : 'text-slate-600'
-              }`}
-            >
-              {lastThree}p {lastThree === 31 ? '✓ Match' : ''}
-            </span>
-          </div>
-          <div className="flex items-center justify-between">
-            <span className="text-slate-700">3. Last coin is DOUBLE the first coin</span>
-            <span
-              className={`font-mono font-semibold tabular-nums ${
-                doubleCheck ? 'text-[#0D9488]' : 'text-slate-600'
-              }`}
-            >
-              {railCoins[0]}p → {railCoins[4]}p {doubleCheck ? '✓ Match' : ''}
-            </span>
-          </div>
+        <div className="space-y-2 bg-[#F3F2EE] p-3.5 rounded-xl text-sm">
+          {railClues.map((clue) => {
+            const focused = activeClueIdx === clue.idx;
+            return (
+              <button
+                key={clue.idx}
+                type="button"
+                onMouseEnter={() => setActiveClueIdx(clue.idx)}
+                onMouseLeave={() => setActiveClueIdx(null)}
+                onFocus={() => setActiveClueIdx(clue.idx)}
+                onBlur={() => setActiveClueIdx(null)}
+                onClick={() => setActiveClueIdx((cur) => (cur === clue.idx ? null : clue.idx))}
+                className={`w-full min-h-[44px] flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-left transition-all ${
+                  focused
+                    ? 'border-amber-500 bg-amber-50 shadow-sm'
+                    : clue.matched
+                      ? 'border-teal-300 bg-teal-50/60'
+                      : 'border-transparent bg-white/80 hover:border-stone-300'
+                }`}
+              >
+                <span className="text-slate-800 font-medium">{clue.label}</span>
+                <span
+                  className={`font-mono font-semibold tabular-nums shrink-0 ${
+                    clue.matched ? 'text-[#0D9488]' : 'text-slate-600'
+                  }`}
+                >
+                  {clue.reading} {clue.matched ? '✓ Match' : '○'}
+                </span>
+              </button>
+            );
+          })}
           {allGood && (
-            <p className="pt-2 text-xs font-semibold text-[#0F766E]">
+            <p className="pt-1 px-2 text-xs font-semibold text-[#0F766E]">
               All three clues match at the same time!
             </p>
           )}
@@ -1261,7 +1381,62 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
     const fmtVal = (v: number) =>
       formatMoney ? `£${(v / 100).toFixed(2)}` : `${v} ${unitName}`;
 
-    const renderUnitPictorial = (value: number, accent: string) => {
+    const renderUnitPictorial = (value: number, accent: string, itemLabelName: string) => {
+      const lowerUnit = unitName.toLowerCase();
+      const lowerItem = itemLabelName.toLowerCase();
+
+      // Postage stamps (#44 More Stamps)
+      if (lowerItem.includes('stamp') || lowerUnit.includes('stamp')) {
+        return (
+          <svg width="42" height="30" viewBox="0 0 42 30" aria-hidden="true">
+            <rect x="3" y="3" width="36" height="24" rx="3" fill="#FFFBEB" stroke={accent} strokeWidth="2" strokeDasharray="3 2" />
+            <text x="21" y="19" textAnchor="middle" fontSize="10" fontWeight="800" fill="#1E293B" fontFamily="JetBrains Mono, monospace">
+              {formatMoney ? `£${(value / 100).toFixed(2)}` : `${value}p`}
+            </text>
+          </svg>
+        );
+      }
+
+      // Goldfish / Angelfish (#70 A Bit Fishy)
+      if (lowerItem.includes('fish') || lowerItem.includes('angel') || lowerItem.includes('gold')) {
+        const isAngel = lowerItem.includes('angel');
+        return (
+          <svg width="44" height="28" viewBox="0 0 44 28" aria-hidden="true">
+            <polygon points="8,14 2,7 2,21" fill={accent} stroke="#1E293B" strokeWidth="1.6" strokeLinejoin="round" />
+            {isAngel ? (
+              <polygon points="8,14 24,3 38,14 24,25" fill="#FEF3C7" stroke="#1E293B" strokeWidth="1.8" strokeLinejoin="round" />
+            ) : (
+              <ellipse cx="24" cy="14" rx="14" ry="8" fill="#FDBA74" stroke="#1E293B" strokeWidth="1.8" />
+            )}
+            <circle cx="31" cy="12.5" r="1.5" fill="#1E293B" />
+          </svg>
+        );
+      }
+
+      // Sized eggs (#73 Eggs)
+      if (lowerItem.includes('egg')) {
+        const rx = lowerItem.includes('large') ? 10 : lowerItem.includes('small') ? 6.5 : 8.2;
+        const ry = lowerItem.includes('large') ? 12 : lowerItem.includes('small') ? 8.5 : 10.2;
+        return (
+          <svg width="34" height="28" viewBox="0 0 34 28" aria-hidden="true">
+            <ellipse cx="17" cy="14" rx={rx} ry={ry} fill="#FFFBEB" stroke="#1E293B" strokeWidth="1.9" />
+            <circle cx="14" cy="11" r="1.1" fill={accent} />
+            <circle cx="20" cy="16" r="1.1" fill={accent} />
+          </svg>
+        );
+      }
+
+      // Chocolate / Fruit bars (#79 Spendthrift)
+      if (lowerItem.includes('bar') || lowerItem.includes('choc') || lowerItem.includes('fruit') || lowerItem.includes('sweet')) {
+        return (
+          <svg width="44" height="26" viewBox="0 0 44 26" aria-hidden="true">
+            <rect x="4" y="5" width="36" height="16" rx="3" fill={accent === '#0D9488' ? '#CCFBF1' : '#FEF3C7'} stroke="#1E293B" strokeWidth="1.9" />
+            <line x1="16" y1="5" x2="16" y2="21" stroke="#1E293B" strokeWidth="1.3" />
+            <line x1="28" y1="5" x2="28" y2="21" stroke="#1E293B" strokeWidth="1.3" />
+          </svg>
+        );
+      }
+
       if (value > 12 || formatMoney) {
         return (
           <span className="font-mono text-xs font-bold text-[#1E293B]">
@@ -1269,7 +1444,41 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
           </span>
         );
       }
-      const lowerUnit = unitName.toLowerCase();
+
+      // Ducks in ponds (#35 Duck Ponds)
+      if (lowerUnit.includes('duck') || lowerItem.includes('pond')) {
+        return (
+          <svg width="42" height="24" viewBox="0 0 42 24" aria-hidden="true">
+            <ellipse cx="21" cy="14" rx="18" ry="8" fill="#E0F2FE" stroke="#0284C7" strokeWidth="1.4" />
+            {Array.from({ length: Math.min(value, 5) }).map((_, i) => (
+              <circle key={i} cx={10 + i * 5.5} cy={13 + (i % 2) * 2} r="2.6" fill="#FBBF24" stroke="#1E293B" strokeWidth="1.1" />
+            ))}
+          </svg>
+        );
+      }
+
+      // Spotted Zids & Zods (#66 Zids & Zods)
+      if (lowerUnit.includes('spot') || lowerItem.includes('zid') || lowerItem.includes('zod')) {
+        return (
+          <svg width="40" height="26" viewBox="0 0 40 26" aria-hidden="true">
+            <rect x="4" y="4" width="32" height="18" rx="8" fill="#FFFFFF" stroke="#1E293B" strokeWidth="1.8" />
+            {Array.from({ length: value }).map((_, i) => {
+              const col = i % 4;
+              const row = Math.floor(i / 4);
+              return (
+                <circle
+                  key={i}
+                  cx={11 + col * 6}
+                  cy={value <= 4 ? 13 : 9.5 + row * 7}
+                  r="2.2"
+                  fill={accent}
+                />
+              );
+            })}
+          </svg>
+        );
+      }
+
       if (lowerUnit.includes('star')) {
         return (
           <svg width="36" height="24" viewBox="0 0 36 24" aria-hidden="true">
@@ -1440,14 +1649,20 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
         <div className={`grid grid-cols-1 ${itemC ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-4`}>
           {cards.map(({ item, count, setCount, accent, tint }) => (
             <div key={item.name} className="sketch-card rounded-xl p-4 space-y-3">
-              <div className="flex items-center justify-between gap-2">
+              <div
+                className={`flex gap-2.5 ${
+                  itemC || item.max >= 20
+                    ? 'flex-col items-start'
+                    : 'items-center justify-between'
+                }`}
+              >
                 <div>
                   <h4 className="font-semibold text-slate-900">{item.name}</h4>
                   <p className="text-xs text-slate-500 font-mono">
                     {formatMoney ? `£${(item.value / 100).toFixed(2)}` : `${item.value} ${unitName}`} each · min {item.min}
                   </p>
                 </div>
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 flex-wrap">
                   {item.max >= 20 && (
                     <button
                       type="button"
@@ -1506,10 +1721,10 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
                 {Array.from({ length: Math.min(count, 16) }).map((_, idx) => (
                   <div
                     key={idx}
-                    className="px-2 py-1 rounded-lg border flex flex-col items-center justify-center gap-0.5"
+                    className="px-2 py-1 rounded-lg border flex flex-col items-center justify-center gap-0.5 animate-tile-pop"
                     style={{ backgroundColor: tint, borderColor: accent, color: '#1E293B' }}
                   >
-                    {renderUnitPictorial(item.value, accent)}
+                    {renderUnitPictorial(item.value, accent, item.name)}
                     {item.value <= 12 && !formatMoney && (
                       <span className="font-mono text-[11px] font-bold leading-none">
                         {item.value}
@@ -1672,14 +1887,45 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
             </button>
           </div>
 
-          <div className="flex flex-col items-center gap-3 py-2">
-            <div>{renderPlate(0, 'Top')}</div>
-            <div className="flex items-center gap-3">
-              {renderPlate(1, 'Left')}
-              {renderPlate(2, 'Centre')}
-              {renderPlate(3, 'Right')}
+          <div className="relative mx-auto w-fit py-4 px-6">
+            {/* Sketched intersecting road tracks behind the 5 plates */}
+            <svg
+              viewBox="0 0 260 260"
+              className="pointer-events-none absolute inset-0 w-full h-full"
+              aria-hidden="true"
+            >
+              <rect
+                x="104"
+                y="14"
+                width="52"
+                height="232"
+                rx="16"
+                fill={down === activeTarget ? '#CCFBF1' : '#F3F2EE'}
+                stroke={down === activeTarget ? '#0D9488' : '#CBD5E1'}
+                strokeWidth="2.2"
+              />
+              <rect
+                x="14"
+                y="104"
+                width="232"
+                height="52"
+                rx="16"
+                fill={across === activeTarget ? '#CCFBF1' : '#F3F2EE'}
+                stroke={across === activeTarget ? '#0D9488' : '#CBD5E1'}
+                strokeWidth="2.2"
+              />
+              <line x1="130" y1="24" x2="130" y2="236" stroke="#94A3B8" strokeWidth="1.8" strokeDasharray="6 6" />
+              <line x1="24" y1="130" x2="236" y2="130" stroke="#94A3B8" strokeWidth="1.8" strokeDasharray="6 6" />
+            </svg>
+            <div className="relative z-10 flex flex-col items-center gap-3">
+              <div>{renderPlate(0, 'Top')}</div>
+              <div className="flex items-center gap-3">
+                {renderPlate(1, 'Left')}
+                {renderPlate(2, 'Centre')}
+                {renderPlate(3, 'Right')}
+              </div>
+              <div>{renderPlate(4, 'Bottom')}</div>
             </div>
-            <div>{renderPlate(4, 'Bottom')}</div>
           </div>
 
           <div
@@ -1830,18 +2076,38 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
           </button>
         </div>
 
-        <div className="max-w-xs mx-auto grid grid-cols-3 gap-3 py-2">
-          {renderHouse(0)}
-          {renderHouse(1)}
-          {renderHouse(2)}
-          {renderHouse(3)}
-          <div className="h-16 rounded-xl bg-[#F3F2EE] border border-dashed border-slate-300 flex items-center justify-center text-[11px] font-semibold text-slate-500">
-            Square Park
+        <div className="max-w-sm mx-auto flex flex-col items-center gap-2 py-2">
+          <span className={`font-mono text-xs font-bold tabular-nums ${topSum === targetSide ? 'text-[#0D9488]' : 'text-slate-600'}`}>
+            Top Row: {topSum} / {targetSide} {topSum === targetSide ? '✓' : '○'}
+          </span>
+          <div className="w-full grid grid-cols-3 gap-3 relative">
+            {renderHouse(0)}
+            {renderHouse(1)}
+            {renderHouse(2)}
+            {renderHouse(3)}
+            <div className="h-16 rounded-xl bg-[#ECFDF5] border-2 border-dashed border-teal-400 flex flex-col items-center justify-center gap-0.5">
+              <svg width="26" height="24" viewBox="0 0 28 26" aria-hidden="true">
+                <circle cx="14" cy="10" r="7" fill="#34D399" stroke="#1E293B" strokeWidth="1.8" />
+                <line x1="14" y1="17" x2="14" y2="24" stroke="#92400E" strokeWidth="2.4" strokeLinecap="round" />
+              </svg>
+              <span className="text-[10px] font-bold text-teal-800">Albert Park</span>
+            </div>
+            {renderHouse(4)}
+            {renderHouse(5)}
+            {renderHouse(6)}
+            {renderHouse(7)}
           </div>
-          {renderHouse(4)}
-          {renderHouse(5)}
-          {renderHouse(6)}
-          {renderHouse(7)}
+          <div className="flex items-center justify-between w-full px-1 font-mono text-xs font-bold tabular-nums">
+            <span className={leftSum === targetSide ? 'text-[#0D9488]' : 'text-slate-600'}>
+              Left: {leftSum}/{targetSide} {leftSum === targetSide ? '✓' : '○'}
+            </span>
+            <span className={botSum === targetSide ? 'text-[#0D9488]' : 'text-slate-600'}>
+              Bottom: {botSum}/{targetSide} {botSum === targetSide ? '✓' : '○'}
+            </span>
+            <span className={rightSum === targetSide ? 'text-[#0D9488]' : 'text-slate-600'}>
+              Right: {rightSum}/{targetSide} {rightSum === targetSide ? '✓' : '○'}
+            </span>
+          </div>
         </div>
 
         <div
@@ -1917,65 +2183,118 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
         recordDiscovery(key, `All three scales balance! ${key}`);
       };
 
+      const catNames = ['Ginger Cat', 'Tuxedo Cat', 'Calico Cat'];
+      const linkedCats = new Set<number>(
+        activeClueIdx !== null && pairs[activeClueIdx]
+          ? [pairs[activeClueIdx].a, pairs[activeClueIdx].b]
+          : [],
+      );
+
       return (
         <div className="space-y-5">
-          <div className="grid grid-cols-3 gap-3">
-            {['Cat 1', 'Cat 2', 'Cat 3'].map((name, idx) => (
-              <div key={name} className="sketch-card rounded-xl p-4 flex flex-col items-center gap-2.5">
-                <span className="text-sm font-semibold text-slate-800">{name}</span>
-                <span className="font-mono text-2xl font-bold text-[#0D9488] tabular-nums">
-                  {bucketVals[idx]}kg
-                </span>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      soundFx.tap();
-                      markBoardMove();
-                      setBucketVals((prev) => prev.map((v, i) => (i === idx ? Math.max(1, v - 1) : v)));
-                    }}
-                    className="tactile-btn w-11 h-11 rounded-xl border border-slate-300 bg-white font-bold text-base hover:bg-slate-100"
-                  >
-                    −
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      soundFx.tap();
-                      markBoardMove();
-                      setBucketVals((prev) => prev.map((v, i) => (i === idx ? Math.min(10, v + 1) : v)));
-                    }}
-                    className="tactile-btn w-11 h-11 rounded-xl border border-slate-300 bg-white font-bold text-base hover:bg-slate-100"
-                  >
-                    +
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div className="space-y-2.5 bg-[#F3F2EE] p-4 rounded-xl border border-slate-200">
-            {pairs.map((p) => {
-              const actual = bucketVals[p.a] + bucketVals[p.b];
-              const ok = actual === p.target;
-              return (
-                <div key={p.label} className="flex items-center justify-between text-sm">
-                  <span className="font-medium text-slate-700">
-                    {p.label} (target {p.target}kg)
-                  </span>
-                  <span
-                    className={`font-mono font-bold tabular-nums ${
-                      ok ? 'text-[#0D9488]' : 'text-slate-600'
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            {/* Left: Three bespoke sketchbook cats scaling subtly with weight */}
+            <div className="lg:col-span-6 grid grid-cols-3 gap-3">
+              {catNames.map((name, idx) => {
+                const isLinked = linkedCats.has(idx);
+                return (
+                  <div
+                    key={name}
+                    className={`rounded-2xl border-2 p-3 flex flex-col items-center gap-2 transition-all ${
+                      isLinked
+                        ? 'border-amber-500 bg-amber-50/70 clue-linked-ring'
+                        : 'border-stone-200 bg-[#FAF9F6]'
                     }`}
                   >
-                    {actual}kg {ok ? '✓ Balanced' : actual < p.target ? 'Too light' : 'Too heavy'}
-                  </span>
-                </div>
-              );
-            })}
+                    <span className="text-xs font-bold text-slate-700 text-center">
+                      Cat {idx + 1}
+                    </span>
+                    <CatIllustrationSvg
+                      variant={idx as 0 | 1 | 2}
+                      weightKg={bucketVals[idx]}
+                      size={74}
+                    />
+                    <span className="font-mono text-2xl font-extrabold text-slate-900 tabular-nums">
+                      {bucketVals[idx]} kg
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        aria-label={`Decrease Cat ${idx + 1} weight`}
+                        onClick={() => {
+                          soundFx.tap();
+                          markBoardMove();
+                          setBucketVals((prev) => prev.map((v, i) => (i === idx ? Math.max(1, v - 1) : v)));
+                        }}
+                        className="tactile-btn w-11 h-11 rounded-xl border border-stone-300 bg-white font-bold text-base hover:border-slate-700"
+                      >
+                        −
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Increase Cat ${idx + 1} weight`}
+                        onClick={() => {
+                          soundFx.tap();
+                          markBoardMove();
+                          setBucketVals((prev) => prev.map((v, i) => (i === idx ? Math.min(10, v + 1) : v)));
+                        }}
+                        className="tactile-btn w-11 h-11 rounded-xl border border-stone-300 bg-white font-bold text-base hover:border-slate-700"
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Right: Three live tilting brass balance scales (both cats on left pan vs brass weight) */}
+            <div className="lg:col-span-6 space-y-2.5">
+              {pairs.map((p, idx) => {
+                const actual = bucketVals[p.a] + bucketVals[p.b];
+                const ok = actual === p.target;
+                const focused = activeClueIdx === idx;
+                return (
+                  <button
+                    key={p.label}
+                    type="button"
+                    onMouseEnter={() => setActiveClueIdx(idx)}
+                    onMouseLeave={() => setActiveClueIdx(null)}
+                    onFocus={() => setActiveClueIdx(idx)}
+                    onBlur={() => setActiveClueIdx(null)}
+                    onClick={() => setActiveClueIdx((cur) => (cur === idx ? null : idx))}
+                    className={`w-full rounded-2xl border-2 p-3 text-left transition-all ${
+                      focused
+                        ? 'border-amber-500 bg-amber-50/70 clue-linked-ring'
+                        : ok
+                          ? 'border-teal-500 bg-teal-50/40'
+                          : 'border-stone-200 bg-white hover:border-stone-400'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 text-xs font-semibold mb-1">
+                      <span className="text-slate-800">
+                        {p.label} = <span className="font-mono font-bold">{p.target} kg</span>
+                      </span>
+                      <span className={`font-mono font-bold tabular-nums ${ok ? 'text-[#0D9488]' : 'text-amber-700'}`}>
+                        {actual} kg {ok ? '✓ Balanced' : actual < p.target ? '↑ Too light' : '↓ Too heavy'}
+                      </span>
+                    </div>
+                    <MiniCatBalanceScaleSvg
+                      catA={p.a as 0 | 1 | 2}
+                      catB={p.b as 0 | 1 | 2}
+                      actualKg={actual}
+                      targetKg={p.target}
+                    />
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          <div className="flex justify-end">
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <p className="text-xs text-slate-500">
+              Hover or tap any scale to spotlight which two cats sit on its left pan.
+            </p>
             <button
               type="button"
               onClick={checkCats}
@@ -2077,7 +2396,19 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
                         </span>
                       )}
                     </div>
-                    <span className="font-mono text-2xl font-bold tabular-nums text-[#1E293B]">{v}</span>
+                    {itemLabel.toLowerCase().includes('egg') ? (
+                      <BirdNestSvg
+                        eggs={v}
+                        color={idx === 0 ? '#FEF3C7' : idx === 1 ? '#BAE6FD' : '#CCFBF1'}
+                        label={`${v} ${itemLabel}`}
+                      />
+                    ) : (
+                      <MonkeyBasketSvg
+                        nuts={v}
+                        color={idx === 0 ? '#FBBF24' : idx === 1 ? '#FDBA74' : '#D97706'}
+                        label={`${v} ${itemLabel}`}
+                      />
+                    )}
                     <span className={`text-[11px] font-semibold ${odd ? 'text-[#0D9488]' : 'text-[#E11D48]'}`}>
                       {odd ? 'Odd ✓ (1 left over)' : 'Even (all in pairs)'}
                     </span>
@@ -2243,6 +2574,14 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
         }
       };
 
+      const passedCount = activeCase.clues.filter((c) => evalClue(c.test)).length;
+      const allPass = passedCount === activeCase.clues.length;
+      const activeTest = activeClueIdx !== null ? activeCase.clues[activeClueIdx]?.test : null;
+      const highlightTens =
+        activeTest === 'lt50' || activeTest === 'gt50' || activeTest === 'sum12' || activeTest === 'diff4' || activeTest === 'half';
+      const highlightUnits =
+        activeTest === 'odd' || activeTest === 'sum12' || activeTest === 'diff4' || activeTest === 'half';
+
       return (
         <div className="space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-2 bg-[#F3F2EE] px-4 py-3 rounded-xl border border-slate-200">
@@ -2251,8 +2590,11 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
                 <button
                   key={c.id}
                   type="button"
-                  onClick={() => setDetCaseIdx(idx)}
-                  className={`px-3 py-1 rounded-lg text-xs font-semibold ${
+                  onClick={() => {
+                    setDetCaseIdx(idx);
+                    setActiveClueIdx(null);
+                  }}
+                  className={`min-h-[40px] px-3.5 py-1 rounded-xl text-xs font-semibold ${
                     detCaseIdx === idx
                       ? 'bg-[#1E293B] text-white'
                       : 'bg-white text-slate-600 border border-slate-300'
@@ -2271,51 +2613,102 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
             </button>
           </div>
 
-          <div className="flex items-center justify-center gap-6 py-4">
-            {[
-              { label: 'Tens digit', val: detTens, setVal: setDetTens, min: 1, max: 9 },
-              { label: 'Ones digit', val: detUnits, setVal: setDetUnits, min: 0, max: 9 },
-            ].map(({ label, val, setVal, min, max }) => (
-              <div key={label} className="sketch-card-ink rounded-xl p-4 flex flex-col items-center gap-2 w-32">
-                <span className="text-xs font-semibold text-slate-500">{label}</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundFx.tap();
-                    markBoardMove();
-                    setVal((v) => (v >= max ? min : v + 1));
-                  }}
-                  className="tactile-btn w-full min-h-[44px] rounded-xl bg-[#F3F2EE] hover:bg-slate-200 font-bold text-slate-700"
-                >
-                  ▲
-                </button>
-                <span className="font-mono text-4xl font-bold tabular-nums text-[#1E293B]">{val}</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundFx.tap();
-                    markBoardMove();
-                    setVal((v) => (v <= min ? max : v - 1));
-                  }}
-                  className="tactile-btn w-full min-h-[44px] rounded-xl bg-[#F3F2EE] hover:bg-slate-200 font-bold text-slate-700"
-                >
-                  ▼
-                </button>
+          {/* Brass Vault Safe Frame with animated lock bolts */}
+          <div className="mx-auto max-w-md rounded-3xl border-[3px] border-slate-800 bg-gradient-to-b from-[#F8F5EE] to-[#EDE7DA] p-5 shadow-md">
+            <div className="flex items-center justify-between mb-4">
+              <span className="font-mono text-xs font-bold uppercase tracking-wider text-slate-600">
+                Vault Lock · {passedCount}/{activeCase.clues.length} Bolts Open
+              </span>
+              <div className="flex items-center gap-1.5" aria-hidden="true">
+                {activeCase.clues.map((clue, bIdx) => {
+                  const open = evalClue(clue.test);
+                  return (
+                    <span
+                      key={bIdx}
+                      className={`h-3 w-7 rounded-full border-2 border-slate-800 transition-transform duration-150 ${
+                        open ? 'bg-teal-500 translate-x-1' : 'bg-amber-400'
+                      }`}
+                    />
+                  );
+                })}
               </div>
-            ))}
+            </div>
+
+            <div className="flex items-center justify-center gap-5 py-2">
+              {[
+                { label: 'Tens digit', val: detTens, setVal: setDetTens, min: 1, max: 9, linked: highlightTens },
+                { label: 'Ones digit', val: detUnits, setVal: setDetUnits, min: 0, max: 9, linked: highlightUnits },
+              ].map(({ label, val, setVal, min, max, linked }) => (
+                <div
+                  key={label}
+                  className={`rounded-2xl border-2 bg-white p-3.5 flex flex-col items-center gap-2 w-32 transition-all ${
+                    linked
+                      ? 'border-amber-500 clue-linked-ring'
+                      : allPass
+                        ? 'border-teal-500'
+                        : 'border-slate-800'
+                  }`}
+                >
+                  <span className="text-xs font-bold text-slate-500">{label}</span>
+                  <button
+                    type="button"
+                    aria-label={`Increase ${label}`}
+                    onClick={() => {
+                      soundFx.tap();
+                      markBoardMove();
+                      setVal((v) => (v >= max ? min : v + 1));
+                    }}
+                    className="tactile-btn w-full min-h-[44px] rounded-xl bg-[#F3F2EE] hover:bg-slate-200 font-bold text-slate-700"
+                  >
+                    ▲
+                  </button>
+                  <span className="font-mono text-4xl font-extrabold tabular-nums text-[#1E293B]">{val}</span>
+                  <button
+                    type="button"
+                    aria-label={`Decrease ${label}`}
+                    onClick={() => {
+                      soundFx.tap();
+                      markBoardMove();
+                      setVal((v) => (v <= min ? max : v - 1));
+                    }}
+                    className="tactile-btn w-full min-h-[44px] rounded-xl bg-[#F3F2EE] hover:bg-slate-200 font-bold text-slate-700"
+                  >
+                    ▼
+                  </button>
+                </div>
+              ))}
+            </div>
           </div>
 
-          <div className="space-y-2 bg-[#F3F2EE] p-4 rounded-xl border border-slate-200">
-            <p className="text-xs font-semibold text-slate-500 mb-1">{activeCase.title}</p>
-            {activeCase.clues.map((clue) => {
+          <div className="space-y-2 bg-[#F3F2EE] p-3.5 rounded-xl border border-slate-200">
+            <p className="text-xs font-semibold text-slate-500 px-1 mb-1">
+              {activeCase.title} — hover or tap a clue to highlight the dials it checks
+            </p>
+            {activeCase.clues.map((clue, cIdx) => {
               const pass = evalClue(clue.test);
+              const focused = activeClueIdx === cIdx;
               return (
-                <div key={clue.label} className="flex items-center justify-between text-sm">
-                  <span className="text-slate-700">{clue.label}</span>
-                  <span className={`font-mono text-xs font-bold ${pass ? 'text-[#0D9488]' : 'text-slate-400'}`}>
-                    {pass ? '✓ Passes' : 'Not yet'}
+                <button
+                  key={clue.label}
+                  type="button"
+                  onMouseEnter={() => setActiveClueIdx(cIdx)}
+                  onMouseLeave={() => setActiveClueIdx(null)}
+                  onFocus={() => setActiveClueIdx(cIdx)}
+                  onBlur={() => setActiveClueIdx(null)}
+                  onClick={() => setActiveClueIdx((cur) => (cur === cIdx ? null : cIdx))}
+                  className={`w-full min-h-[44px] flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-left text-sm transition-all ${
+                    focused
+                      ? 'border-amber-500 bg-amber-50 shadow-sm'
+                      : pass
+                        ? 'border-teal-300 bg-teal-50/70'
+                        : 'border-transparent bg-white/80 hover:border-stone-300'
+                  }`}
+                >
+                  <span className="text-slate-800 font-medium">{clue.label}</span>
+                  <span className={`font-mono text-xs font-bold shrink-0 ${pass ? 'text-[#0D9488]' : 'text-slate-500'}`}>
+                    {pass ? '✓ Passes' : '○ Not yet'}
                   </span>
-                </div>
+                </button>
               );
             })}
           </div>
@@ -2409,56 +2802,81 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
           {[
             { div: divA, targetRem: remA, groups: groupsA, left: leftA, pass: passA },
             { div: divB, targetRem: remB, groups: groupsB, left: leftB, pass: passB },
-          ].map((tray) => (
-            <div
-              key={tray.div}
-              className={`rounded-xl border-2 p-4 space-y-3 ${
-                tray.pass ? 'border-[#0D9488] bg-[#CCFBF1]/25' : 'border-slate-200 bg-white'
-              }`}
-            >
-              <div className="flex items-center justify-between text-xs font-semibold">
-                <span className="text-slate-700">
-                  {tray.groups} full {tray.div}-packs
-                </span>
-                <span className={`font-mono ${tray.pass ? 'text-[#0D9488]' : 'text-slate-500'}`}>
-                  {tray.left} left (need {tray.targetRem}) {tray.pass ? '✓' : ''}
-                </span>
-              </div>
-              {/* Pictorial CPA dot-group packs + highlighted leftover dots */}
-              <div className="flex flex-wrap items-center gap-2">
-                {Array.from({ length: tray.groups }).map((_, gi) => (
-                  <div
-                    key={gi}
-                    className="p-1.5 rounded-lg border border-slate-300 bg-slate-50 flex flex-wrap gap-1 max-w-[54px] justify-center"
-                    title={`Full group of ${tray.div}`}
-                  >
-                    {Array.from({ length: tray.div }).map((__, di) => (
-                      <span
-                        key={di}
-                        className="w-2.5 h-2.5 rounded-full bg-[#0D9488] border border-[#1E293B]/60 inline-block"
-                      />
-                    ))}
-                  </div>
-                ))}
-                {tray.left > 0 && (
-                  <div
-                    className="p-1.5 rounded-lg border-2 border-[#D97706] bg-[#FEF3C7] flex items-center gap-1"
-                    title={`${tray.left} left over`}
-                  >
-                    {Array.from({ length: tray.left }).map((_, li) => (
-                      <span
-                        key={li}
-                        className="w-2.5 h-2.5 rounded-full bg-[#F59E0B] border border-[#92400E] inline-block"
-                      />
-                    ))}
-                    <span className="font-mono text-[11px] font-bold text-[#92400E] ml-0.5">
-                      +{tray.left}
-                    </span>
-                  </div>
+          ].map((tray) => {
+            const isEgg = itemName.toLowerCase().includes('egg');
+            const oneShort = tray.left === tray.div - 1;
+            return (
+              <div
+                key={tray.div}
+                className={`rounded-2xl border-2 p-4 space-y-3 transition-colors ${
+                  tray.pass ? 'border-[#0D9488] bg-[#CCFBF1]/25' : 'border-stone-200 bg-white'
+                }`}
+              >
+                <div className="flex items-center justify-between text-xs font-semibold">
+                  <span className="text-slate-700">
+                    {tray.groups} full {tray.div}-{isEgg ? 'egg cartons' : 'crumb trays'}
+                  </span>
+                  <span className={`font-mono font-bold ${tray.pass ? 'text-[#0D9488]' : 'text-slate-600'}`}>
+                    {tray.left} left (need {tray.targetRem}) {tray.pass ? '✓' : '○'}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {Array.from({ length: tray.groups }).map((_, gi) => (
+                    <div
+                      key={gi}
+                      className="p-1.5 rounded-xl border border-stone-300 bg-[#FAF9F6] flex flex-wrap gap-1 max-w-[68px] justify-center"
+                      title={`Full pack of ${tray.div}`}
+                    >
+                      {Array.from({ length: tray.div }).map((__, di) =>
+                        isEgg ? (
+                          <span
+                            key={di}
+                            className="w-2.5 h-3.5 rounded-full bg-[#FEF3C7] border border-[#1E293B] inline-block"
+                          />
+                        ) : (
+                          <span
+                            key={di}
+                            className="w-2.5 h-2.5 rounded-sm rotate-45 bg-[#FDBA74] border border-[#92400E] inline-block"
+                          />
+                        ),
+                      )}
+                    </div>
+                  ))}
+                  {tray.left > 0 && (
+                    <div
+                      className="p-1.5 rounded-xl border-2 border-[#D97706] bg-[#FEF3C7] flex items-center gap-1"
+                      title={`${tray.left} left over`}
+                    >
+                      {Array.from({ length: tray.left }).map((_, li) =>
+                        isEgg ? (
+                          <span
+                            key={li}
+                            className="w-2.5 h-3.5 rounded-full bg-[#F59E0B] border border-[#92400E] inline-block"
+                          />
+                        ) : (
+                          <span
+                            key={li}
+                            className="w-2.5 h-2.5 rounded-sm rotate-45 bg-[#D97706] border border-[#78350F] inline-block"
+                          />
+                        ),
+                      )}
+                      {oneShort && (
+                        <span className="w-2.5 h-3 rounded-full border border-dashed border-amber-700 inline-block" title="1 short of a full pack" />
+                      )}
+                      <span className="font-mono text-[11px] font-bold text-[#92400E] ml-0.5">
+                        +{tray.left}
+                      </span>
+                    </div>
+                  )}
+                </div>
+                {oneShort && (
+                  <p className="text-[11px] font-semibold text-amber-800">
+                    Just 1 short of another full {tray.div}-pack!
+                  </p>
                 )}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     );
@@ -2493,6 +2911,7 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
             onNudge={(text, m = 'thinking') => {
               soundFx.splash();
               setMood(m);
+              setFeedbackSeq((s) => s + 1);
               setFeedback({ kind: 'nudge', text });
             }}
           />
@@ -2508,6 +2927,7 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
             onNudge={(text, m = 'thinking') => {
               soundFx.splash();
               setMood(m);
+              setFeedbackSeq((s) => s + 1);
               setFeedback({ kind: 'nudge', text });
             }}
           />
@@ -2523,6 +2943,7 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
             onNudge={(text, m = 'thinking') => {
               soundFx.splash();
               setMood(m);
+              setFeedbackSeq((s) => s + 1);
               setFeedback({ kind: 'nudge', text });
             }}
           />
@@ -2538,6 +2959,7 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
             onNudge={(text, m = 'thinking') => {
               soundFx.splash();
               setMood(m);
+              setFeedbackSeq((s) => s + 1);
               setFeedback({ kind: 'nudge', text });
             }}
           />
@@ -2587,6 +3009,7 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
     setRemVal(Number(puzzle.config.start ?? 15));
     setDetTens(3);
     setDetUnits(5);
+    setActiveClueIdx(null);
     setFeedback(null);
     setMood('idle');
   };
@@ -2668,6 +3091,13 @@ export const PuzzleStudio: React.FC<PuzzleStudioProps> = ({
                 <span className="font-mono text-xs font-bold text-[#92400E] ml-0.5">1</span>
               </>
             )}
+          </div>
+        );
+        break;
+      case 'bean_bag':
+        content = (
+          <div className="drop-shadow-[0_12px_18px_rgba(30,41,59,0.28)]">
+            <BeanBagSvg size={54} />
           </div>
         );
         break;

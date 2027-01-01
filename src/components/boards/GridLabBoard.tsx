@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, RotateCcw } from 'lucide-react';
 import { soundFx } from '../../lib/doodleSoundFx';
 import type { BoardEngineProps } from './boardTypes';
-import { SpottedDieSvg } from './SketchProps';
+import { SpottedDieSvg, TactileDialStepper } from './SketchProps';
 
 // ---------- Helper: All Square (#77) exact square detector (upright + tilted!) ----------
 function findFirstSquare(cells: Set<string>, size: number): string[] | null {
@@ -93,11 +93,15 @@ function canonicalShapeKey(cells: Set<string>): string {
   return variants[0];
 }
 
-// ---------- Helper: Straw Squares (#47) square counter ----------
-function countLatticeSquares(edges: Set<string>, dots: number): { s1: number; s2: number; s3: number } {
+// ---------- Helper: Straw Squares (#47) square counter + completed rects ----------
+function getLatticeSquares(
+  edges: Set<string>,
+  dots: number,
+): { s1: number; s2: number; s3: number; rects: { r: number; c: number; side: number }[] } {
   const hasH = (r: number, c: number) => edges.has(`h-${r}-${c}`);
   const hasV = (r: number, c: number) => edges.has(`v-${r}-${c}`);
   const counts = [0, 0, 0];
+  const rects: { r: number; c: number; side: number }[] = [];
   for (let side = 1; side <= dots - 1; side++) {
     for (let r = 0; r <= dots - 1 - side; r++) {
       for (let c = 0; c <= dots - 1 - side; c++) {
@@ -108,11 +112,14 @@ function countLatticeSquares(edges: Set<string>, dots: number): { s1: number; s2
             break;
           }
         }
-        if (ok) counts[side - 1]++;
+        if (ok) {
+          counts[side - 1]++;
+          rects.push({ r, c, side });
+        }
       }
     }
   }
-  return { s1: counts[0], s2: counts[1], s3: counts[2] };
+  return { s1: counts[0], s2: counts[1], s3: counts[2], rects };
 }
 
 // ---------- Jack & the Beanstalk (#15) upward vine graph (6 exact paths) ----------
@@ -197,11 +204,12 @@ export const GridLabBoard: React.FC<BoardEngineProps> = ({
 
   // 4. Square patterns (#21) & Parity Grid (#43) & Half and Half (#59) & All Square (#77)
   const [markedCells, setMarkedCells] = useState<Set<string>>(() => new Set());
+  const [paintMode, setPaintMode] = useState<'add' | 'remove' | null>(null);
 
   // 5. Spot the shapes (#25, #58)
   const [shapeTab, setShapeTab] = useState<0 | 1>(0);
   const [litParts, setLitParts] = useState<number[]>([]);
-  const [shapeGuess, setShapeGuess] = useState<string>('');
+  const [shapeGuess, setShapeGuess] = useState<number>(4);
 
   // 6. Roly poly (#27)
   const [dieBoardIdx, setDieBoardIdx] = useState<0 | 1>(0);
@@ -216,8 +224,9 @@ export const GridLabBoard: React.FC<BoardEngineProps> = ({
   // 9. Grid routes (#54)
   const [routePts, setRoutePts] = useState<[number, number][]>([[0, 0]]);
   const [tracedRouteKeys, setTracedRouteKeys] = useState<string[]>([]);
+  const [tracedRoutePolys, setTracedRoutePolys] = useState<[number, number][][]>([]);
   const [showPascal, setShowPascal] = useState<boolean>(false);
-  const [routeTotalGuess, setRouteTotalGuess] = useState<string>('');
+  const [routeTotalGuess, setRouteTotalGuess] = useState<number>(6);
 
   // 10. Perfect match (#56)
   const [matchEnd, setMatchEnd] = useState<'Red' | 'Blue'>('Red');
@@ -228,7 +237,17 @@ export const GridLabBoard: React.FC<BoardEngineProps> = ({
 
   // 12. Crowd sample (#82)
   const [sampleSquare, setSampleSquare] = useState<[number, number] | null>(null);
-  const [crowdEst, setCrowdEst] = useState<string>('');
+  const [crowdEst, setCrowdEst] = useState<number>(200);
+
+  useEffect(() => {
+    const endPaint = () => setPaintMode(null);
+    window.addEventListener('pointerup', endPaint);
+    window.addEventListener('pointercancel', endPaint);
+    return () => {
+      window.removeEventListener('pointerup', endPaint);
+      window.removeEventListener('pointercancel', endPaint);
+    };
+  }, []);
 
   useEffect(() => {
     setRoll1(1);
@@ -236,23 +255,53 @@ export const GridLabBoard: React.FC<BoardEngineProps> = ({
     setOddRound(0);
     setBeanPath(['S']);
     setMarkedCells(new Set());
+    setPaintMode(null);
     setShapeTab(0);
     setLitParts([]);
-    setShapeGuess('');
+    setShapeGuess(4);
     setDieBoardIdx(0);
     setDie({ r: 0, c: 0, top: 1, front: 2, right: 3 });
     setStraws(new Set());
     setFoldRound(0);
     setRoutePts([[0, 0]]);
     setTracedRouteKeys([]);
+    setTracedRoutePolys([]);
     setShowPascal(false);
-    setRouteTotalGuess('');
+    setRouteTotalGuess(6);
     setMatchEnd('Red');
     setMatchUp('Upright');
     setPathCells([[0, 0]]);
     setSampleSquare(null);
-    setCrowdEst('');
+    setCrowdEst(200);
   }, [resetSignal, puzzle.id]);
+
+  // Shared click-and-drag brush painter helper for grid boards
+  const startGridPaint = (r: number, c: number) => {
+    onMarkMove();
+    soundFx.tap();
+    const k = `${r},${c}`;
+    const nextAction: 'add' | 'remove' = markedCells.has(k) ? 'remove' : 'add';
+    setPaintMode(nextAction);
+    setMarkedCells((prev) => {
+      const next = new Set(prev);
+      if (nextAction === 'remove') next.delete(k);
+      else next.add(k);
+      return next;
+    });
+  };
+
+  const continueGridPaint = (r: number, c: number) => {
+    if (!paintMode) return;
+    const k = `${r},${c}`;
+    setMarkedCells((prev) => {
+      const has = prev.has(k);
+      if ((paintMode === 'add' && has) || (paintMode === 'remove' && !has)) return prev;
+      const next = new Set(prev);
+      if (paintMode === 'remove') next.delete(k);
+      else next.add(k);
+      return next;
+    });
+  };
 
   // ---------------- 1. SNAKES AND LADDERS (#4) ----------------
   if (mode === 'dice_board') {
@@ -293,6 +342,16 @@ export const GridLabBoard: React.FC<BoardEngineProps> = ({
                     <circle cx="30.8" cy="8.4" r="0.8" fill="#FFFFFF" />
                   </svg>
                 )}
+                {isMid && !isSnake && (
+                  <span className="absolute -top-2 -right-1.5 w-5 h-5 rounded-full bg-amber-500 border-2 border-slate-800 text-[9px] font-mono font-bold text-white flex items-center justify-center">
+                    1
+                  </span>
+                )}
+                {isEnd && !hitSnake1 && !isSnake && (
+                  <span className="absolute -bottom-2 -right-1.5 w-5 h-5 rounded-full bg-[#0D9488] border-2 border-slate-800 text-[9px] font-mono font-bold text-white flex items-center justify-center animate-tile-pop">
+                    2
+                  </span>
+                )}
                 {isStart && <span className="text-[9px] font-sans font-bold">Start</span>}
                 {sq === goalSq && !isSnake && (
                   <span className="text-[9px] font-sans font-bold text-[#0F766E]">★ Goal</span>
@@ -303,15 +362,33 @@ export const GridLabBoard: React.FC<BoardEngineProps> = ({
         </div>
 
         <div className="flex items-center justify-center gap-4 py-1">
-          <div className="flex flex-col items-center gap-1">
-            <SpottedDieSvg key={`r1-${roll1}`} value={roll1} size={52} accent className="animate-die-tumble" />
-            <span className="font-mono text-[11px] font-bold text-slate-600">Roll 1</span>
-          </div>
+          <button
+            type="button"
+            onClick={() => {
+              onMarkMove();
+              soundFx.tap();
+              setRoll1((v) => (v % 6) + 1);
+            }}
+            className="tactile-btn flex flex-col items-center gap-1 rounded-xl p-1.5 hover:bg-teal-50/60"
+            title="Tap die to cycle Roll 1"
+          >
+            <SpottedDieSvg key={`r1-${roll1}`} value={roll1} size={56} accent className="animate-die-tumble" />
+            <span className="font-mono text-[11px] font-bold text-slate-600">Roll 1 (tap)</span>
+          </button>
           <span className="font-mono text-lg font-bold text-slate-400">+</span>
-          <div className="flex flex-col items-center gap-1">
-            <SpottedDieSvg key={`r2-${roll2}`} value={roll2} size={52} className="animate-die-tumble" />
-            <span className="font-mono text-[11px] font-bold text-slate-600">Roll 2</span>
-          </div>
+          <button
+            type="button"
+            onClick={() => {
+              onMarkMove();
+              soundFx.tap();
+              setRoll2((v) => (v % 6) + 1);
+            }}
+            className="tactile-btn flex flex-col items-center gap-1 rounded-xl p-1.5 hover:bg-amber-50/60"
+            title="Tap die to cycle Roll 2"
+          >
+            <SpottedDieSvg key={`r2-${roll2}`} value={roll2} size={56} className="animate-die-tumble" />
+            <span className="font-mono text-[11px] font-bold text-slate-600">Roll 2 (tap)</span>
+          </button>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-md mx-auto">
@@ -597,17 +674,6 @@ export const GridLabBoard: React.FC<BoardEngineProps> = ({
   if (mode === 'rect_builder') {
     const rows = 6;
     const cols = 8;
-    const toggleCell = (r: number, c: number) => {
-      onMarkMove();
-      soundFx.tap();
-      const k = `${r},${c}`;
-      setMarkedCells((prev) => {
-        const next = new Set(prev);
-        if (next.has(k)) next.delete(k);
-        else next.add(k);
-        return next;
-      });
-    };
 
     const checkRect = () => {
       onMarkMove();
@@ -650,7 +716,7 @@ export const GridLabBoard: React.FC<BoardEngineProps> = ({
           </button>
         </div>
 
-        <div className="grid grid-cols-8 gap-1.5 max-w-md mx-auto">
+        <div className="grid grid-cols-8 gap-1.5 max-w-md mx-auto select-none touch-none">
           {Array.from({ length: rows }).map((_, r) =>
             Array.from({ length: cols }).map((__, c) => {
               const on = markedCells.has(`${r},${c}`);
@@ -658,8 +724,9 @@ export const GridLabBoard: React.FC<BoardEngineProps> = ({
                 <button
                   key={`${r}-${c}`}
                   type="button"
-                  onClick={() => toggleCell(r, c)}
-                  className={`tactile-btn aspect-square min-h-[36px] rounded-lg border-2 ${
+                  onPointerDown={() => startGridPaint(r, c)}
+                  onPointerEnter={() => continueGridPaint(r, c)}
+                  className={`aspect-square min-h-[38px] rounded-lg border-2 transition-colors ${
                     on
                       ? 'bg-[#0D9488] border-[#0F766E]'
                       : 'bg-white border-slate-200 hover:border-slate-400'
@@ -670,6 +737,9 @@ export const GridLabBoard: React.FC<BoardEngineProps> = ({
             }),
           )}
         </div>
+        <p className="text-center text-[11px] text-slate-500">
+          Tap or click-and-drag across squares to paint a solid rectangle!
+        </p>
 
         <div className="flex justify-center">
           <button
@@ -715,7 +785,7 @@ export const GridLabBoard: React.FC<BoardEngineProps> = ({
                 soundFx.tap();
                 setShapeTab(i);
                 setLitParts([]);
-                setShapeGuess('');
+                setShapeGuess(isSpot2 ? (i === 0 ? 6 : 10) : 4);
               }}
               className={`tactile-btn min-h-[40px] px-4 rounded-xl text-xs font-semibold ${
                 shapeTab === i
@@ -730,116 +800,124 @@ export const GridLabBoard: React.FC<BoardEngineProps> = ({
 
         <p className="text-sm font-bold text-[#1E293B] text-center">{t.title}</p>
 
-        <div className="flex justify-center">
-          {!isSpot2 && shapeTab === 0 && (
-            <svg viewBox="0 0 240 165" className="w-64 h-44 select-none">
-              {[
-                { id: 0, pts: '120,15 25,150 90,150' },
-                { id: 1, pts: '120,15 90,150 155,150' },
-                { id: 2, pts: '120,15 155,150 215,150' },
-              ].map((s) => (
-                <polygon
-                  key={s.id}
-                  points={s.pts}
-                  onClick={() => toggleLit(s.id)}
-                  fill={litParts.includes(s.id) ? '#99F6E4' : '#FFFFFF'}
-                  stroke="#1E293B"
-                  strokeWidth="3"
-                  className="cursor-pointer"
-                />
-              ))}
-            </svg>
-          )}
-          {!isSpot2 && shapeTab === 1 && (
-            <svg viewBox="0 0 260 110" className="w-64 h-28 select-none">
-              {[0, 1, 2].map((id) => (
-                <rect
-                  key={id}
-                  x={15 + id * 76}
-                  y={18}
-                  width={76}
-                  height={72}
-                  onClick={() => toggleLit(id)}
-                  fill={litParts.includes(id) ? '#99F6E4' : '#FFFFFF'}
-                  stroke="#1E293B"
-                  strokeWidth="3"
-                  className="cursor-pointer"
-                />
-              ))}
-            </svg>
-          )}
-          {isSpot2 && shapeTab === 0 && (
-            <svg viewBox="0 0 180 180" className="w-44 h-44 select-none">
-              {[
-                { id: 0, pts: '20,20 160,20 90,90' },
-                { id: 1, pts: '160,20 160,160 90,90' },
-                { id: 2, pts: '160,160 20,160 90,90' },
-                { id: 3, pts: '20,160 20,20 90,90' },
-              ].map((s) => (
-                <polygon
-                  key={s.id}
-                  points={s.pts}
-                  onClick={() => toggleLit(s.id)}
-                  fill={litParts.includes(s.id) ? '#99F6E4' : '#FFFFFF'}
-                  stroke="#1E293B"
-                  strokeWidth="3"
-                  className="cursor-pointer"
-                />
-              ))}
-            </svg>
-          )}
-          {isSpot2 && shapeTab === 1 && (
-            <div className="grid grid-cols-3 gap-1 w-44 h-44 p-1 bg-[#1E293B] rounded-lg">
-              {Array.from({ length: 9 }, (_, id) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => toggleLit(id)}
-                  className={`rounded-xs ${litParts.includes(id) ? 'bg-[#99F6E4]' : 'bg-white'}`}
-                  aria-label={`Grid cell ${id + 1}`}
-                />
-              ))}
-            </div>
-          )}
-        </div>
-        <p className="text-[11px] text-slate-500 text-center">
-          Tap pieces to highlight them while you count singles, combined shapes, and the whole outer shape!
-        </p>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-center max-w-2xl mx-auto">
+          <div className="flex flex-col items-center gap-2 rounded-2xl border border-stone-200 bg-[#FAF9F6] p-4">
+            {!isSpot2 && shapeTab === 0 && (
+              <svg viewBox="0 0 240 165" className="w-60 h-44 select-none">
+                {[
+                  { id: 0, pts: '120,15 25,150 90,150' },
+                  { id: 1, pts: '120,15 90,150 155,150' },
+                  { id: 2, pts: '120,15 155,150 215,150' },
+                ].map((s) => (
+                  <polygon
+                    key={s.id}
+                    points={s.pts}
+                    onClick={() => toggleLit(s.id)}
+                    fill={litParts.includes(s.id) ? '#99F6E4' : '#FFFFFF'}
+                    stroke="#1E293B"
+                    strokeWidth="3"
+                    className="cursor-pointer transition-colors"
+                  />
+                ))}
+              </svg>
+            )}
+            {!isSpot2 && shapeTab === 1 && (
+              <svg viewBox="0 0 260 110" className="w-64 h-28 select-none">
+                {[0, 1, 2].map((id) => (
+                  <rect
+                    key={id}
+                    x={15 + id * 76}
+                    y={18}
+                    width={76}
+                    height={72}
+                    onClick={() => toggleLit(id)}
+                    fill={litParts.includes(id) ? '#99F6E4' : '#FFFFFF'}
+                    stroke="#1E293B"
+                    strokeWidth="3"
+                    className="cursor-pointer transition-colors"
+                  />
+                ))}
+              </svg>
+            )}
+            {isSpot2 && shapeTab === 0 && (
+              <svg viewBox="0 0 180 180" className="w-44 h-44 select-none">
+                {[
+                  { id: 0, pts: '20,20 160,20 90,90' },
+                  { id: 1, pts: '160,20 160,160 90,90' },
+                  { id: 2, pts: '160,160 20,160 90,90' },
+                  { id: 3, pts: '20,160 20,20 90,90' },
+                ].map((s) => (
+                  <polygon
+                    key={s.id}
+                    points={s.pts}
+                    onClick={() => toggleLit(s.id)}
+                    fill={litParts.includes(s.id) ? '#99F6E4' : '#FFFFFF'}
+                    stroke="#1E293B"
+                    strokeWidth="3"
+                    className="cursor-pointer transition-colors"
+                  />
+                ))}
+              </svg>
+            )}
+            {isSpot2 && shapeTab === 1 && (
+              <div className="grid grid-cols-3 gap-1 w-44 h-44 p-1 bg-[#1E293B] rounded-lg">
+                {Array.from({ length: 9 }, (_, id) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => toggleLit(id)}
+                    className={`rounded-xs transition-colors ${litParts.includes(id) ? 'bg-[#99F6E4]' : 'bg-white'}`}
+                    aria-label={`Grid cell ${id + 1}`}
+                  />
+                ))}
+              </div>
+            )}
+            <p className="text-[11px] text-slate-500 text-center">
+              Tap pieces to shade them while counting ({litParts.length} shaded right now).
+            </p>
+          </div>
 
-        <div className="flex flex-wrap items-center justify-center gap-2.5">
-          <input
-            type="number"
-            value={shapeGuess}
-            onChange={(e) => {
-              onMarkMove();
-              setShapeGuess(e.target.value);
-            }}
-            placeholder="Total count..."
-            className="w-32 min-h-[46px] px-3 rounded-xl border border-slate-300 bg-white font-mono text-base font-bold text-center"
-          />
-          <button
-            type="button"
-            onClick={() => {
-              onMarkMove();
-              if (Number(shapeGuess) === t.answer) {
-                onDiscovery(t.way, `Exact count! There are ${t.answer} hidden shapes!`);
-                if (shapeTab === 0) {
-                  setShapeTab(1);
-                  setLitParts([]);
-                  setShapeGuess('');
+          <div className="space-y-3">
+            <TactileDialStepper
+              label="Total Shapes Found"
+              value={shapeGuess}
+              unit="shapes"
+              min={1}
+              max={24}
+              smallStep={1}
+              bigStep={3}
+              quickPicks={isSpot2 ? [4, 8, 10, 12, 14] : [3, 4, 5, 6, 8]}
+              onChange={(n) => {
+                onMarkMove();
+                soundFx.tap();
+                setShapeGuess(n);
+              }}
+              helperText="Count singles + combined pairs + the whole outer shape!"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                onMarkMove();
+                if (shapeGuess === t.answer) {
+                  onDiscovery(t.way, `Exact count! There are ${t.answer} hidden shapes!`);
+                  if (shapeTab === 0) {
+                    setShapeTab(1);
+                    setLitParts([]);
+                    setShapeGuess(isSpot2 ? 10 : 4);
+                  }
+                } else {
+                  onNudge(
+                    `Not ${shapeGuess}! Remember to count single shapes, 2-part combined shapes, and the giant outer shape!`,
+                    'thinking',
+                  );
                 }
-              } else {
-                onNudge(
-                  `Not ${shapeGuess || 'blank'}! Remember to count single shapes, 2-part combined shapes, and the giant outer shape!`,
-                  'thinking',
-                );
-              }
-            }}
-            className="tactile-btn min-h-[46px] px-6 rounded-xl bg-[#0D9488] text-white text-sm font-semibold hover:bg-[#0F766E] inline-flex items-center gap-2"
-          >
-            <Check className="w-4 h-4" />
-            <span>Check Count</span>
-          </button>
+              }}
+              className="w-full tactile-btn min-h-[46px] px-6 rounded-xl bg-[#0D9488] text-white text-sm font-semibold hover:bg-[#0F766E] inline-flex items-center justify-center gap-2"
+            >
+              <Check className="w-4 h-4" />
+              <span>Check Count ({shapeGuess})</span>
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -933,7 +1011,7 @@ export const GridLabBoard: React.FC<BoardEngineProps> = ({
             {/* Unfolded 6-face die net */}
             <div className="rounded-xl bg-[#F3F2EE]/80 p-3 space-y-2">
               <div className="text-[11px] font-bold text-slate-600">
-                Unfolded Die Net (Opposite faces add to 7)
+                Unfolded Die Net (opposites = 7)
               </div>
               <div className="grid grid-cols-4 gap-1 w-40 mx-auto text-[10px] font-mono font-bold">
                 <div />
@@ -995,25 +1073,13 @@ export const GridLabBoard: React.FC<BoardEngineProps> = ({
       Array.from({ length: size }).filter((__, r) => markedCells.has(`${r},${c}`)).length,
     );
 
-    const toggle = (r: number, c: number) => {
-      onMarkMove();
-      soundFx.tap();
-      const k = `${r},${c}`;
-      setMarkedCells((prev) => {
-        const next = new Set(prev);
-        if (next.has(k)) next.delete(k);
-        else next.add(k);
-        return next;
-      });
-    };
-
     return (
       <div className="space-y-4">
         <div className="text-center font-mono text-xs text-slate-600">
           Counters placed: <strong className={markedCells.size === target ? 'text-[#0D9488]' : 'text-[#1E293B]'}>{markedCells.size} / {target}</strong>
         </div>
 
-        <div className="max-w-xs mx-auto space-y-1.5">
+        <div className="max-w-xs mx-auto space-y-1.5 select-none touch-none">
           {Array.from({ length: size }).map((_, r) => (
             <div key={r} className="grid grid-cols-6 gap-1.5 items-center">
               {Array.from({ length: size }).map((__, c) => {
@@ -1022,13 +1088,14 @@ export const GridLabBoard: React.FC<BoardEngineProps> = ({
                   <button
                     key={c}
                     type="button"
-                    onClick={() => toggle(r, c)}
-                    className={`tactile-btn aspect-square min-h-[42px] rounded-xl border-2 flex items-center justify-center ${
+                    onPointerDown={() => startGridPaint(r, c)}
+                    onPointerEnter={() => continueGridPaint(r, c)}
+                    className={`aspect-square min-h-[42px] rounded-xl border-2 flex items-center justify-center transition-colors ${
                       on ? 'border-[#0D9488] bg-[#CCFBF1]/40' : 'border-slate-200 bg-white'
                     }`}
                     aria-label={`Row ${r + 1} Col ${c + 1}`}
                   >
-                    {on && <span className="w-5 h-5 rounded-full bg-[#0D9488]" />}
+                    {on && <span className="w-5 h-5 rounded-full bg-[#0D9488] animate-tile-pop" />}
                   </button>
                 );
               })}
@@ -1089,7 +1156,7 @@ export const GridLabBoard: React.FC<BoardEngineProps> = ({
     const dots = 4;
     const maxStraws = 20;
     const targetSquares = 9;
-    const { s1, s2, s3 } = countLatticeSquares(straws, dots);
+    const { s1, s2, s3, rects } = getLatticeSquares(straws, dots);
     const totalSquares = s1 + s2 + s3;
 
     const toggleEdge = (key: string) => {
@@ -1121,6 +1188,22 @@ export const GridLabBoard: React.FC<BoardEngineProps> = ({
         </div>
 
         <svg viewBox="0 0 248 248" className="w-64 h-64 mx-auto select-none">
+          {/* Translucent shaded overlays lighting up every completed square */}
+          {rects.map((sq, idx) => (
+            <rect
+              key={`sq-${sq.side}-${sq.r}-${sq.c}-${idx}`}
+              x={pad + sq.c * step + (sq.side - 1) * 4}
+              y={pad + sq.r * step + (sq.side - 1) * 4}
+              width={sq.side * step - (sq.side - 1) * 8}
+              height={sq.side * step - (sq.side - 1) * 8}
+              rx="6"
+              fill={sq.side === 1 ? '#0D9488' : sq.side === 2 ? '#D97706' : '#0284C7'}
+              fillOpacity={sq.side === 1 ? 0.18 : sq.side === 2 ? 0.14 : 0.12}
+              stroke={sq.side === 2 ? '#D97706' : sq.side === 3 ? '#0284C7' : 'none'}
+              strokeWidth={sq.side > 1 ? 1.8 : 0}
+              strokeDasharray={sq.side > 1 ? '4 3' : undefined}
+            />
+          ))}
           {/* Horizontal edges */}
           {Array.from({ length: dots }).map((_, r) =>
             Array.from({ length: dots - 1 }).map((__, c) => {
@@ -1322,6 +1405,48 @@ export const GridLabBoard: React.FC<BoardEngineProps> = ({
 
         <p className="text-sm font-bold text-[#1E293B] text-center max-w-lg mx-auto">{r.desc}</p>
 
+        {/* Live Fold-and-Snip Origami Diagram */}
+        <div className="mx-auto max-w-xs rounded-2xl border border-stone-200 bg-[#FAF9F6] p-4 flex flex-col items-center gap-2">
+          <svg viewBox="0 0 180 100" className="w-44 h-24 select-none" aria-label="Folded paper and snip preview">
+            {foldRound === 0 && (
+              <>
+                <rect x="44" y="14" width="76" height="72" rx="4" fill="#CCFBF1" stroke="#1E293B" strokeWidth="2.4" />
+                <line x1="44" y1="14" x2="120" y2="14" stroke="#0F766E" strokeWidth="4" />
+                <line x1="44" y1="14" x2="44" y2="86" stroke="#0F766E" strokeWidth="4" />
+                <polygon points="44,14 72,14 44,42" fill="#FFE4E6" stroke="#E11D48" strokeWidth="2" strokeDasharray="4 2" />
+                <text x="82" y="64" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#0F766E">4 layers</text>
+                <text x="150" y="34" textAnchor="middle" fontSize="9" fontWeight="700" fill="#E11D48">Snip</text>
+                <text x="150" y="46" textAnchor="middle" fontSize="9" fontWeight="700" fill="#E11D48">folded</text>
+                <text x="150" y="58" textAnchor="middle" fontSize="9" fontWeight="700" fill="#E11D48">corner</text>
+              </>
+            )}
+            {foldRound === 1 && (
+              <>
+                <rect x="52" y="12" width="60" height="76" rx="4" fill="#CCFBF1" stroke="#1E293B" strokeWidth="2.4" />
+                <line x1="52" y1="12" x2="52" y2="88" stroke="#0F766E" strokeWidth="4.2" />
+                <path d="M 112 36 A 14 14 0 0 0 112 64 Z" fill="#FFE4E6" stroke="#E11D48" strokeWidth="2" strokeDasharray="4 2" />
+                <text x="80" y="53" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#0F766E">2 layers</text>
+                <text x="148" y="48" textAnchor="middle" fontSize="9" fontWeight="700" fill="#E11D48">Snip open</text>
+                <text x="148" y="60" textAnchor="middle" fontSize="9" fontWeight="700" fill="#E11D48">edge</text>
+              </>
+            )}
+            {foldRound === 2 && (
+              <>
+                <rect x="44" y="14" width="76" height="72" rx="4" fill="#CCFBF1" stroke="#1E293B" strokeWidth="2.4" />
+                <line x1="44" y1="14" x2="120" y2="14" stroke="#0F766E" strokeWidth="4" />
+                <line x1="44" y1="14" x2="44" y2="86" stroke="#0F766E" strokeWidth="4" />
+                <circle cx="102" cy="68" r="9" fill="#FFE4E6" stroke="#E11D48" strokeWidth="2" strokeDasharray="3 2" />
+                <text x="72" y="46" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#0F766E">4 layers</text>
+                <text x="148" y="66" textAnchor="middle" fontSize="9" fontWeight="700" fill="#E11D48">Punch</text>
+                <text x="148" y="78" textAnchor="middle" fontSize="9" fontWeight="700" fill="#E11D48">outer</text>
+              </>
+            )}
+          </svg>
+          <span className="text-[11px] font-semibold text-slate-500">
+            Thick teal edge = Folded crease · Red dashed = Scissors cut
+          </span>
+        </div>
+
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {r.options.map((opt) => (
             <button
@@ -1371,6 +1496,7 @@ export const GridLabBoard: React.FC<BoardEngineProps> = ({
         if (!tracedRouteKeys.includes(key)) {
           const updated = [...tracedRouteKeys, key];
           setTracedRouteKeys(updated);
+          setTracedRoutePolys((prev) => [...prev, next]);
           if (updated.length === 3) {
             onDiscovery('Traced 3 shortest routes', 'Great! You traced 3 distinct shortest routes! Now lock in the grand total of routes!');
           }
@@ -1392,96 +1518,142 @@ export const GridLabBoard: React.FC<BoardEngineProps> = ({
               onMarkMove();
               setShowPascal((v) => !v);
             }}
-            className="px-3 py-1.5 rounded-lg border border-[#0D9488]/40 bg-[#CCFBF1]/30 text-[#0F766E] font-sans font-semibold"
+            className="min-h-[40px] px-3.5 py-1.5 rounded-xl border border-[#0D9488]/40 bg-[#CCFBF1]/30 text-[#0F766E] font-sans font-semibold"
           >
             {showPascal ? 'Hide Corner Counts' : 'Show Corner-Sum Helper'}
           </button>
         </div>
 
-        <svg viewBox="0 0 280 205" className="w-64 h-48 mx-auto select-none">
-          {Array.from({ length: rows + 1 }).map((_, r) => (
-            <line key={`hr-${r}`} x1={pd} y1={pd + r * sp} x2={pd + cols * sp} y2={pd + r * sp} stroke="#CBD5E1" strokeWidth="3" />
-          ))}
-          {Array.from({ length: cols + 1 }).map((_, c) => (
-            <line key={`vc-${c}`} x1={pd + c * sp} y1={pd} x2={pd + c * sp} y2={pd + rows * sp} stroke="#CBD5E1" strokeWidth="3" />
-          ))}
-          {routePts.slice(0, -1).map(([r1, c1], i) => {
-            const [r2, c2] = routePts[i + 1];
-            return (
-              <line
-                key={i}
-                x1={pd + c1 * sp}
-                y1={pd + r1 * sp}
-                x2={pd + c2 * sp}
-                y2={pd + r2 * sp}
-                stroke="#0D9488"
-                strokeWidth="6"
-                strokeLinecap="round"
-              />
-            );
-          })}
-          {Array.from({ length: rows + 1 }).map((_, r) =>
-            Array.from({ length: cols + 1 }).map((__, c) => {
-              const isCur = r === cr && c === cc;
-              return (
-                <g key={`pt-${r}-${c}`}>
-                  <circle
-                    cx={pd + c * sp}
-                    cy={pd + r * sp}
-                    r={isCur ? 11 : 7}
-                    fill={isCur ? '#0D9488' : r === rows && c === cols ? '#D97706' : '#FFFFFF'}
-                    stroke="#1E293B"
-                    strokeWidth="2"
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
+          <div className="space-y-3">
+            <svg viewBox="0 0 280 205" className="w-64 h-48 mx-auto select-none">
+              {Array.from({ length: rows + 1 }).map((_, r) => (
+                <line key={`hr-${r}`} x1={pd} y1={pd + r * sp} x2={pd + cols * sp} y2={pd + r * sp} stroke="#CBD5E1" strokeWidth="3" />
+              ))}
+              {Array.from({ length: cols + 1 }).map((_, c) => (
+                <line key={`vc-${c}`} x1={pd + c * sp} y1={pd} x2={pd + c * sp} y2={pd + rows * sp} stroke="#CBD5E1" strokeWidth="3" />
+              ))}
+              {/* Faint amber ghost trails of already-traced routes */}
+              {tracedRoutePolys.map((poly, pi) => (
+                <polyline
+                  key={`ghost-${pi}`}
+                  points={poly.map(([r, c]) => `${pd + c * sp},${pd + r * sp}`).join(' ')}
+                  fill="none"
+                  stroke="#D97706"
+                  strokeOpacity="0.28"
+                  strokeWidth="4"
+                  strokeDasharray="5 4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              ))}
+              {/* Active route */}
+              {routePts.slice(0, -1).map(([r1, c1], i) => {
+                const [r2, c2] = routePts[i + 1];
+                return (
+                  <line
+                    key={i}
+                    x1={pd + c1 * sp}
+                    y1={pd + r1 * sp}
+                    x2={pd + c2 * sp}
+                    y2={pd + r2 * sp}
+                    stroke="#0D9488"
+                    strokeWidth="6"
+                    strokeLinecap="round"
                   />
-                  {showPascal && (
-                    <text x={pd + c * sp + 12} y={pd + r * sp - 10} fontSize="12" fontWeight="700" fill="#0F766E" fontFamily="JetBrains Mono, monospace">
-                      {pascal[r][c]}
-                    </text>
-                  )}
-                </g>
-              );
-            }),
-          )}
-        </svg>
+                );
+              })}
+              {Array.from({ length: rows + 1 }).map((_, r) =>
+                Array.from({ length: cols + 1 }).map((__, c) => {
+                  const isCur = r === cr && c === cc;
+                  const canStepHere = (r === cr && c === cc + 1) || (r === cr + 1 && c === cc);
+                  return (
+                    <g
+                      key={`pt-${r}-${c}`}
+                      onClick={() => {
+                        if (canStepHere) stepGrid(r - cr, c - cc);
+                      }}
+                      className={canStepHere ? 'cursor-pointer' : ''}
+                    >
+                      {canStepHere && (
+                        <circle
+                          cx={pd + c * sp}
+                          cy={pd + r * sp}
+                          r={15}
+                          fill="#FEF3C7"
+                          stroke="#D97706"
+                          strokeWidth="2"
+                          strokeDasharray="3 2"
+                        />
+                      )}
+                      <circle
+                        cx={pd + c * sp}
+                        cy={pd + r * sp}
+                        r={isCur ? 11 : 7.5}
+                        fill={isCur ? '#0D9488' : r === rows && c === cols ? '#D97706' : '#FFFFFF'}
+                        stroke="#1E293B"
+                        strokeWidth="2.2"
+                      />
+                      {showPascal && (
+                        <text x={pd + c * sp + 12} y={pd + r * sp - 10} fontSize="12" fontWeight="700" fill="#0F766E" fontFamily="JetBrains Mono, monospace">
+                          {pascal[r][c]}
+                        </text>
+                      )}
+                    </g>
+                  );
+                }),
+              )}
+            </svg>
 
-        <div className="flex justify-center gap-2">
-          <button type="button" onClick={() => stepGrid(0, 1)} disabled={cc >= cols} className="tactile-btn min-h-[44px] px-4 rounded-xl bg-[#1E293B] text-white text-xs font-semibold disabled:opacity-40">
-            Step Right →
-          </button>
-          <button type="button" onClick={() => stepGrid(1, 0)} disabled={cr >= rows} className="tactile-btn min-h-[44px] px-4 rounded-xl bg-[#1E293B] text-white text-xs font-semibold disabled:opacity-40">
-            Step Down ↓
-          </button>
-          <button type="button" onClick={() => setRoutePts([[0, 0]])} className="tactile-btn min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-xs font-semibold">
-            Reset
-          </button>
-        </div>
+            <div className="flex justify-center gap-2">
+              <button type="button" onClick={() => stepGrid(0, 1)} disabled={cc >= cols} className="tactile-btn min-h-[44px] px-4 rounded-xl bg-[#1E293B] text-white text-xs font-semibold disabled:opacity-40">
+                Step Right →
+              </button>
+              <button type="button" onClick={() => stepGrid(1, 0)} disabled={cr >= rows} className="tactile-btn min-h-[44px] px-4 rounded-xl bg-[#1E293B] text-white text-xs font-semibold disabled:opacity-40">
+                Step Down ↓
+              </button>
+              <button type="button" onClick={() => setRoutePts([[0, 0]])} className="tactile-btn min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-xs font-semibold">
+                Reset
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-500 text-center">
+              Tap glowing amber corners right on the grid (or use the step buttons) to trace routes!
+            </p>
+          </div>
 
-        <div className="flex flex-wrap items-center justify-center gap-2 pt-2 border-t border-slate-200">
-          <span className="text-xs font-bold text-[#1E293B]">Grand total of shortest routes:</span>
-          <input
-            type="number"
-            value={routeTotalGuess}
-            onChange={(e) => {
-              onMarkMove();
-              setRouteTotalGuess(e.target.value);
-            }}
-            placeholder="Total..."
-            className="w-24 min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white font-mono text-sm font-bold text-center"
-          />
-          <button
-            type="button"
-            onClick={() => {
-              onMarkMove();
-              if (Number(routeTotalGuess) === 10) {
-                onDiscovery('Total = 10 shortest routes', 'Exact! Pascal’s corner counts reach 4 + 6 = 10 shortest routes!');
-              } else {
-                onNudge('Toggle "Show Corner-Sum Helper" and add incoming routes at each corner!', 'thinking');
-              }
-            }}
-            className="tactile-btn min-h-[44px] px-5 rounded-xl bg-[#0D9488] text-white text-xs font-semibold"
-          >
-            Check Total
-          </button>
+          <div className="space-y-3">
+            <TactileDialStepper
+              label="Total Shortest Routes"
+              value={routeTotalGuess}
+              unit="routes"
+              min={1}
+              max={20}
+              smallStep={1}
+              bigStep={2}
+              quickPicks={[6, 8, 10, 12, 15]}
+              onChange={(n) => {
+                onMarkMove();
+                soundFx.tap();
+                setRouteTotalGuess(n);
+              }}
+              helperText="At each corner, add routes coming from the Left + Above."
+            />
+            <button
+              type="button"
+              onClick={() => {
+                onMarkMove();
+                if (routeTotalGuess === 10) {
+                  onDiscovery('Total = 10 shortest routes', 'Exact! Pascal’s corner counts reach 4 + 6 = 10 shortest routes!');
+                } else {
+                  onNudge('Toggle "Show Corner-Sum Helper" and add incoming routes at each corner!', 'thinking');
+                }
+              }}
+              className="w-full tactile-btn min-h-[46px] px-5 rounded-xl bg-[#0D9488] text-white text-sm font-semibold inline-flex items-center justify-center gap-2"
+            >
+              <Check className="w-4 h-4" />
+              <span>Check Grand Total ({routeTotalGuess})</span>
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -1622,17 +1794,6 @@ export const GridLabBoard: React.FC<BoardEngineProps> = ({
   // ---------------- 12. HALF AND HALF (#59) ----------------
   if (mode === 'half_and_half') {
     const size = 4;
-    const toggle = (r: number, c: number) => {
-      onMarkMove();
-      soundFx.tap();
-      const k = `${r},${c}`;
-      setMarkedCells((prev) => {
-        const next = new Set(prev);
-        if (next.has(k)) next.delete(k);
-        else next.add(k);
-        return next;
-      });
-    };
 
     const checkHalf = () => {
       onMarkMove();
@@ -1662,32 +1823,68 @@ export const GridLabBoard: React.FC<BoardEngineProps> = ({
       setMarkedCells(new Set());
     };
 
+    const whitePreview = new Set<string>();
+    for (let r = 0; r < size; r++) {
+      for (let c = 0; c < size; c++) {
+        const k = `${r},${c}`;
+        if (!markedCells.has(k)) whitePreview.add(k);
+      }
+    }
+    const hasEight = markedCells.size === 8;
+    const bothConn = hasEight && isConnected(markedCells, size) && isConnected(whitePreview, size);
+    const isCongruent = bothConn && canonicalShapeKey(markedCells) === canonicalShapeKey(whitePreview);
+
     return (
       <div className="space-y-4">
-        <div className="flex items-center justify-between text-xs font-mono">
-          <span>Shaded: <strong className={markedCells.size === 8 ? 'text-[#0D9488]' : 'text-[#1E293B]'}>{markedCells.size} / 8</strong></span>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className={hasEight ? 'text-[#0D9488] font-bold' : 'text-slate-600'}>
+              {hasEight ? '✓' : '○'} {markedCells.size}/8 squares
+            </span>
+            <span className={bothConn ? 'text-[#0D9488] font-bold' : 'text-slate-500'}>
+              {bothConn ? '✓' : '○'} Both connected
+            </span>
+            <span className={isCongruent ? 'text-[#0D9488] font-bold' : 'text-slate-500'}>
+              {isCongruent ? '✓' : '○'} Identical twins
+            </span>
+          </div>
           <button type="button" onClick={() => setMarkedCells(new Set())} className="px-3 py-1 rounded-lg border border-slate-300 bg-white font-sans font-semibold text-slate-700">
             Clear Grid
           </button>
         </div>
-        <div className="grid grid-cols-4 gap-1.5 max-w-[240px] mx-auto">
-          {[0, 1, 2, 3].map((r) =>
-            [0, 1, 2, 3].map((c) => {
-              const on = markedCells.has(`${r},${c}`);
-              return (
-                <button
-                  key={`${r}-${c}`}
-                  type="button"
-                  onClick={() => toggle(r, c)}
-                  className={`tactile-btn aspect-square min-h-[52px] rounded-xl border-2 ${
-                    on ? 'bg-[#0D9488] border-[#0F766E]' : 'bg-white border-slate-300 hover:border-[#0D9488]'
-                  }`}
-                  aria-label={`Row ${r + 1} Col ${c + 1}`}
-                />
-              );
-            }),
-          )}
+
+        <div className="relative max-w-[244px] mx-auto select-none touch-none">
+          <div className="grid grid-cols-4 gap-1.5">
+            {[0, 1, 2, 3].map((r) =>
+              [0, 1, 2, 3].map((c) => {
+                const on = markedCells.has(`${r},${c}`);
+                return (
+                  <button
+                    key={`${r}-${c}`}
+                    type="button"
+                    onPointerDown={() => startGridPaint(r, c)}
+                    onPointerEnter={() => continueGridPaint(r, c)}
+                    className={`aspect-square min-h-[54px] rounded-xl border-2 transition-colors ${
+                      on ? 'bg-[#0D9488] border-[#0F766E]' : 'bg-white border-slate-300 hover:border-[#0D9488]'
+                    }`}
+                    aria-label={`Row ${r + 1} Col ${c + 1}`}
+                  />
+                );
+              }),
+            )}
+          </div>
+          {/* 180-degree centre symmetry pin */}
+          <div
+            className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-amber-400 border-2 border-slate-900 shadow-sm flex items-center justify-center"
+            title="180° rotational symmetry centre"
+          >
+            <span className="w-1.5 h-1.5 rounded-full bg-slate-900" />
+          </div>
         </div>
+        <p className="text-center text-[11px] text-slate-500">
+          Tap or drag to shade 8 connected squares. Notice the golden centre pin for 180° symmetry!
+        </p>
+
         <div className="flex justify-center">
           <button
             type="button"
@@ -1802,18 +1999,6 @@ export const GridLabBoard: React.FC<BoardEngineProps> = ({
     const size = 4;
     const foundSquare = findFirstSquare(markedCells, size);
 
-    const toggle = (r: number, c: number) => {
-      onMarkMove();
-      soundFx.tap();
-      const k = `${r},${c}`;
-      setMarkedCells((prev) => {
-        const next = new Set(prev);
-        if (next.has(k)) next.delete(k);
-        else next.add(k);
-        return next;
-      });
-    };
-
     return (
       <div className="space-y-4">
         <div className="flex items-center justify-between text-xs font-mono">
@@ -1823,36 +2008,61 @@ export const GridLabBoard: React.FC<BoardEngineProps> = ({
           </span>
         </div>
 
-        <div className="grid grid-cols-4 gap-2 max-w-[240px] mx-auto">
-          {[0, 1, 2, 3].map((r) =>
-            [0, 1, 2, 3].map((c) => {
-              const k = `${r},${c}`;
-              const on = markedCells.has(k);
-              const inBadSq = foundSquare?.includes(k) ?? false;
-              return (
-                <button
-                  key={k}
-                  type="button"
-                  onClick={() => toggle(r, c)}
-                  className={`tactile-btn aspect-square min-h-[52px] rounded-xl border-2 flex items-center justify-center ${
-                    inBadSq
-                      ? 'border-[#E11D48] bg-[#FEE2E2]'
-                      : on
-                        ? 'border-[#0D9488] bg-[#CCFBF1]/45'
-                        : 'border-slate-200 bg-white hover:border-slate-400'
-                  }`}
-                  aria-label={`Row ${r + 1} Col ${c + 1}`}
-                >
-                  {on && (
-                    <span
-                      className={`w-6 h-6 rounded-full ${
-                        inBadSq ? 'bg-[#E11D48]' : 'bg-[#0D9488]'
-                      }`}
-                    />
-                  )}
-                </button>
-              );
-            }),
+        <div className="relative max-w-[248px] mx-auto select-none touch-none">
+          <div className="grid grid-cols-4 gap-2">
+            {[0, 1, 2, 3].map((r) =>
+              [0, 1, 2, 3].map((c) => {
+                const k = `${r},${c}`;
+                const on = markedCells.has(k);
+                const inBadSq = foundSquare?.includes(k) ?? false;
+                return (
+                  <button
+                    key={k}
+                    type="button"
+                    onPointerDown={() => startGridPaint(r, c)}
+                    onPointerEnter={() => continueGridPaint(r, c)}
+                    className={`aspect-square min-h-[54px] rounded-xl border-2 flex items-center justify-center transition-colors ${
+                      inBadSq
+                        ? 'border-[#E11D48] bg-[#FEE2E2]'
+                        : on
+                          ? 'border-[#0D9488] bg-[#CCFBF1]/45'
+                          : 'border-slate-200 bg-white hover:border-slate-400'
+                    }`}
+                    aria-label={`Row ${r + 1} Col ${c + 1}`}
+                  >
+                    {on && (
+                      <span
+                        className={`w-6 h-6 rounded-full animate-tile-pop ${
+                          inBadSq ? 'bg-[#E11D48]' : 'bg-[#0D9488]'
+                        }`}
+                      />
+                    )}
+                  </button>
+                );
+              }),
+            )}
+          </div>
+          {/* Red SVG polygon connecting the 4 vertices of any upright OR tilted square */}
+          {foundSquare && (
+            <svg
+              viewBox="0 0 248 248"
+              className="pointer-events-none absolute inset-0 w-full h-full"
+              aria-hidden="true"
+            >
+              <polygon
+                points={foundSquare
+                  .map((k) => {
+                    const [r, c] = k.split(',').map(Number);
+                    return `${28 + c * 64},${28 + r * 64}`;
+                  })
+                  .join(' ')}
+                fill="#E11D48"
+                fillOpacity="0.14"
+                stroke="#E11D48"
+                strokeWidth="3.2"
+                strokeLinejoin="round"
+              />
+            </svg>
           )}
         </div>
 
@@ -1978,12 +2188,13 @@ export const GridLabBoard: React.FC<BoardEngineProps> = ({
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
-        <div className="space-y-1.5">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* Left: Exact 5 columns × 4 rows = 20 squares crowd photo with wooden magnifier highlight */}
+        <div className="lg:col-span-7 space-y-2.5">
           <div className="text-xs font-bold text-[#1E293B] text-center">
-            1. Tap any square on the 4×5 festival grid (20 squares):
+            1. Tap any square on the 5 × 4 crowd photo (20 squares) to inspect it:
           </div>
-          <div className="grid grid-cols-5 gap-1.5 max-w-[260px] mx-auto bg-[#F3F2EE] p-2.5 rounded-2xl">
+          <div className="grid grid-cols-5 gap-1.5 max-w-md mx-auto bg-[#F3F2EE] p-3 rounded-2xl border border-stone-200">
             {CROWD_COUNTS.map((row, r) =>
               row.map((cnt, c) => {
                 const active = sampleSquare?.[0] === r && sampleSquare?.[1] === c;
@@ -1995,94 +2206,112 @@ export const GridLabBoard: React.FC<BoardEngineProps> = ({
                       onMarkMove();
                       soundFx.pop();
                       setSampleSquare([r, c]);
-                      setCrowdEst(String(cnt * 20));
                     }}
-                    className={`tactile-btn aspect-square min-h-[42px] rounded-lg border-2 p-1 flex flex-wrap gap-0.5 items-center justify-center ${
+                    className={`relative tactile-btn aspect-square min-h-[48px] rounded-xl border-2 p-1 flex flex-wrap gap-0.5 items-center justify-center transition-all ${
                       active
-                        ? 'border-[#0D9488] bg-[#CCFBF1]/60 ring-2 ring-[#0D9488]/30'
-                        : 'border-slate-300 bg-white hover:border-[#0D9488]'
+                        ? 'border-amber-500 bg-amber-50 clue-linked-ring z-10'
+                        : 'border-stone-300 bg-white hover:border-[#0D9488]'
                     }`}
                     aria-label={`Sample square row ${r + 1} col ${c + 1}`}
                   >
-                    {Array.from({ length: Math.min(9, cnt) }).map((_, i) => (
-                      <span key={i} className="w-1 h-1 rounded-full bg-[#1E293B]" />
-                    ))}
+                    <svg viewBox="0 0 32 32" className="w-full h-full" aria-hidden="true">
+                      {Array.from({ length: Math.min(9, cnt) }).map((_, i) => {
+                        const gx = 6 + (i % 3) * 10 + ((r + c + i) % 2);
+                        const gy = 7 + Math.floor(i / 3) * 9;
+                        return (
+                          <g key={i}>
+                            <circle cx={gx} cy={gy - 1.5} r="1.8" fill="#1E293B" />
+                            <path d={`M ${gx - 2} ${gy + 3.5} Q ${gx} ${gy + 0.5} ${gx + 2} ${gy + 3.5}`} fill="none" stroke="#1E293B" strokeWidth="1.3" strokeLinecap="round" />
+                          </g>
+                        );
+                      })}
+                    </svg>
+                    {active && (
+                      <span className="absolute -top-2 -right-2 px-1.5 py-0.5 rounded-full bg-amber-500 border border-slate-900 font-mono text-[10px] font-extrabold text-white shadow-sm">
+                        {cnt}
+                      </span>
+                    )}
                   </button>
                 );
               }),
             )}
           </div>
-        </div>
 
-        <div className="rounded-2xl bg-[#F3F2EE]/80 p-4 space-y-3 text-center">
-          <div className="text-xs font-bold text-[#0F766E]">
-            {sampleSquare
-              ? `Magnified Sample (Row ${sampleSquare[0] + 1}, Col ${sampleSquare[1] + 1})`
-              : 'Tap a square on the left to magnify!'}
-          </div>
-          {selectedDots !== null ? (
-            <>
+          {/* Magnified sample lens panel */}
+          <div className="rounded-2xl border border-stone-200 bg-[#FAF9F6] p-3.5 text-center space-y-2 max-w-md mx-auto">
+            <div className="flex items-center justify-center gap-2 text-xs font-bold text-[#0F766E]">
+              <svg width="22" height="22" viewBox="0 0 28 28" aria-hidden="true">
+                <circle cx="11" cy="11" r="7.5" fill="#FEF3C7" stroke="#D97706" strokeWidth="2.4" />
+                <line x1="16.8" y1="16.8" x2="24" y2="24" stroke="#92400E" strokeWidth="3.6" strokeLinecap="round" />
+              </svg>
+              <span>
+                {sampleSquare
+                  ? `Magnified Square (Row ${sampleSquare[0] + 1}, Col ${sampleSquare[1] + 1}): ${selectedDots} people`
+                  : 'Tap any square above to slide the magnifying glass over it'}
+              </span>
+            </div>
+            {selectedDots !== null && (
               <div
                 key={`${sampleSquare?.[0]}-${sampleSquare?.[1]}`}
-                className="grid grid-cols-4 gap-2 max-w-[168px] mx-auto py-1 animate-tile-pop"
+                className="flex flex-wrap items-center justify-center gap-1.5 pt-1 animate-tile-pop"
               >
                 {Array.from({ length: selectedDots }).map((_, i) => (
-                  <div
+                  <span
                     key={i}
-                    className="w-7 h-7 rounded-full bg-[#0D9488] border border-[#1E293B] text-white font-mono text-[10px] font-bold flex items-center justify-center mx-auto"
+                    className="w-6 h-6 rounded-full bg-[#0D9488] border border-[#1E293B] text-white font-mono text-[10px] font-bold inline-flex items-center justify-center"
                   >
                     {i + 1}
-                  </div>
+                  </span>
                 ))}
               </div>
-              <div className="font-mono text-xs text-slate-700">
-                Sample count = <strong>{selectedDots} people</strong> × 20 squares = ?
-              </div>
-            </>
-          ) : (
-            <div className="py-6 text-xs text-slate-400">Waiting for sample square...</div>
-          )}
+            )}
+          </div>
         </div>
-      </div>
 
-      <div className="flex flex-wrap items-center justify-center gap-2.5">
-        <label htmlFor="crowd-est" className="text-xs font-bold text-[#1E293B]">
-          Whole crowd estimate:
-        </label>
-        <input
-          id="crowd-est"
-          type="number"
-          value={crowdEst}
-          onChange={(e) => {
-            onMarkMove();
-            setCrowdEst(e.target.value);
-          }}
-          placeholder="e.g. 300"
-          className="w-28 min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white font-mono text-base font-bold text-center"
-        />
-        <button
-          type="button"
-          onClick={() => {
-            onMarkMove();
-            const n = Number(crowdEst);
-            if (!sampleSquare) {
-              onNudge('Tap a sample square on the 4×5 grid first so you can count it!', 'thinking');
-              return;
+        {/* Right: Bespoke Tactile Crowd Estimate Dial (no raw number input, no auto-fill spoiler!) */}
+        <div className="lg:col-span-5 space-y-3">
+          <TactileDialStepper
+            label="Crowd Estimate"
+            value={crowdEst}
+            unit="people"
+            min={50}
+            max={600}
+            smallStep={10}
+            bigStep={50}
+            onChange={(n) => {
+              onMarkMove();
+              soundFx.tap();
+              setCrowdEst(n);
+            }}
+            helperText={
+              selectedDots !== null
+                ? `1 square (${selectedDots}) × 20 squares = ?`
+                : 'Sample 1 square first, then multiply by 20 squares!'
             }
-            if (n >= 270 && n <= 340) {
-              onDiscovery(
-                `~${n} people (${selectedDots}×20)`,
-                `Spot-on sampling! ${selectedDots} people × 20 squares ≈ ${n} people (actual festival crowd = 304)!`,
-              );
-            } else {
-              onNudge(`Multiply your sample square count (${selectedDots}) by all 20 squares!`, 'thinking');
-            }
-          }}
-          className="tactile-btn min-h-[46px] px-6 rounded-xl bg-[#0D9488] text-white text-sm font-semibold hover:bg-[#0F766E] inline-flex items-center gap-2"
-        >
-          <Check className="w-4 h-4" />
-          <span>Submit Crowd Estimate</span>
-        </button>
+          />
+          <button
+            type="button"
+            onClick={() => {
+              onMarkMove();
+              if (!sampleSquare) {
+                onNudge('Tap a sample square on the 5×4 grid first so you can count it!', 'thinking');
+                return;
+              }
+              if (crowdEst >= 270 && crowdEst <= 340) {
+                onDiscovery(
+                  `~${crowdEst} people (${selectedDots}×20)`,
+                  `Spot-on sampling! ${selectedDots} people × 20 squares ≈ ${crowdEst} people (actual festival crowd = 304)!`,
+                );
+              } else {
+                onNudge(`Multiply your sample square count (${selectedDots}) by all 20 squares!`, 'thinking');
+              }
+            }}
+            className="w-full tactile-btn min-h-[48px] px-6 rounded-xl bg-[#0D9488] text-white text-sm font-semibold hover:bg-[#0F766E] inline-flex items-center justify-center gap-2"
+          >
+            <Check className="w-4 h-4" />
+            <span>Check Estimate ({crowdEst} people)</span>
+          </button>
+        </div>
       </div>
     </div>
   );

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowRight, Check, Minus, Plus, RotateCcw } from 'lucide-react';
 import { soundFx } from '../../lib/doodleSoundFx';
+import { usePointerDrag } from '../../lib/usePointerDrag';
 import type { BoardEngineProps } from './boardTypes';
 import {
   CafeItemSvg,
@@ -10,6 +11,8 @@ import {
 } from './SketchProps';
 
 const formatPounds = (pence: number) => `£${(pence / 100).toFixed(2)}`;
+
+type GoldDragPayload = { fromIdx: number; amount: number };
 
 export const BalanceBarsBoard: React.FC<BoardEngineProps> = ({
   puzzle,
@@ -39,6 +42,9 @@ export const BalanceBarsBoard: React.FC<BoardEngineProps> = ({
   // 5. Franco's café (#67) in pence (step 50p)
   const [cafePence, setCafePence] = useState<number[]>([300, 200, 250]);
 
+  // Live clue-to-board spotlighting (#34, #57, #67)
+  const [activeClueIdx, setActiveClueIdx] = useState<number | null>(null);
+
   useEffect(() => {
     setGoldPiles(initialGold);
     setGoldFrom(null);
@@ -48,15 +54,62 @@ export const BalanceBarsBoard: React.FC<BoardEngineProps> = ({
     setDay1Castles(20);
     setPresents([3, 3, 5, 4, 6]);
     setCafePence([300, 200, 250]);
+    setActiveClueIdx(null);
   }, [resetSignal, puzzle.id]);
+
+  const targetH = Number(puzzle.config.targetHeight ?? 5);
+  const maxMoves = Number(puzzle.config.maxMoves ?? 2);
+
+  const transferGoldBars = (fromIdx: number, toIdx: number, requestedAmt: number) => {
+    if (fromIdx === toIdx) return;
+    const moveAmt = Math.min(requestedAmt, goldPiles[fromIdx]);
+    if (moveAmt <= 0) return;
+    onMarkMove();
+    soundFx.pop();
+    const next = [...goldPiles];
+    next[fromIdx] -= moveAmt;
+    next[toIdx] += moveAmt;
+    const nextMoves = goldMoves + 1;
+    setGoldPiles(next);
+    setGoldMoves(nextMoves);
+    setGoldFrom(null);
+
+    if (next.every((p) => p === targetH)) {
+      if (nextMoves <= maxMoves) {
+        onDiscovery(
+          `Leveled to ${targetH} in ${nextMoves} moves`,
+          `Brilliant! All four gold piles stand at ${targetH} bars in just ${nextMoves} moves!`,
+        );
+      } else {
+        onNudge(
+          `You leveled all 4 piles to ${targetH}, but it took ${nextMoves} moves! Reset and try finishing in just ${maxMoves} moves.`,
+          'thinking',
+        );
+      }
+    } else if (nextMoves >= maxMoves) {
+      onNudge(
+        `That was move ${nextMoves} of ${maxMoves}, and the piles aren't level yet (${next.join(', ')}). Tap Reset Piles to try a sharper 2-move plan!`,
+        'thinking',
+      );
+    }
+  };
+
+  const { dragState, startPointerDrag, shouldIgnoreClick } = usePointerDrag<GoldDragPayload>({
+    onDrop: (payload, dropZoneId) => {
+      if (!dropZoneId || !dropZoneId.startsWith('gold-pile-')) return;
+      const toIdx = Number(dropZoneId.replace('gold-pile-', ''));
+      if (!Number.isNaN(toIdx) && toIdx !== payload.fromIdx) {
+        transferGoldBars(payload.fromIdx, toIdx, payload.amount);
+      }
+    },
+  });
 
   // ---------------- MODE 1: GOLD BARS (#7) ----------------
   if (mode === 'gold_bars') {
-    const targetH = Number(puzzle.config.targetHeight ?? 5);
-    const maxMoves = Number(puzzle.config.maxMoves ?? 2);
     const isLevel = goldPiles.every((p) => p === targetH);
 
     const handleSelectPile = (idx: number) => {
+      if (shouldIgnoreClick()) return;
       onMarkMove();
       if (goldFrom === null) {
         if (goldPiles[idx] <= 0) return;
@@ -70,39 +123,26 @@ export const BalanceBarsBoard: React.FC<BoardEngineProps> = ({
         setGoldFrom(null);
         return;
       }
-      const moveAmt = Math.min(goldAmount, goldPiles[goldFrom]);
-      if (moveAmt <= 0) return;
-      soundFx.pop();
-      const next = [...goldPiles];
-      next[goldFrom] -= moveAmt;
-      next[idx] += moveAmt;
-      const nextMoves = goldMoves + 1;
-      setGoldPiles(next);
-      setGoldMoves(nextMoves);
-      setGoldFrom(null);
-
-      if (next.every((p) => p === targetH)) {
-        if (nextMoves <= maxMoves) {
-          onDiscovery(
-            `Leveled to ${targetH} in ${nextMoves} moves`,
-            `Brilliant! All four gold piles stand at ${targetH} bars in just ${nextMoves} moves!`,
-          );
-        } else {
-          onNudge(
-            `You leveled all 4 piles to ${targetH}, but it took ${nextMoves} moves! Reset and try finishing in just ${maxMoves} moves.`,
-            'thinking',
-          );
-        }
-      } else if (nextMoves >= maxMoves) {
-        onNudge(
-          `That was move ${nextMoves} of ${maxMoves}, and the piles aren't level yet (${next.join(', ')}). Tap Reset Piles to try a sharper 2-move plan!`,
-          'thinking',
-        );
-      }
+      transferGoldBars(goldFrom, idx, goldAmount);
     };
 
     return (
       <div className="space-y-5">
+        {dragState && (
+          <div
+            data-drag-ghost="true"
+            className="fixed z-50 pointer-events-none -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-0.5 drop-shadow-lg"
+            style={{ left: dragState.x, top: dragState.y }}
+          >
+            {Array.from({ length: Math.min(4, dragState.payload.amount) }).map((_, i) => (
+              <GoldIngotSvg key={i} width={52} highlight />
+            ))}
+            <span className="mt-1 px-2 py-0.5 rounded-md bg-[#1E293B] text-white font-mono text-[11px] font-bold">
+              {dragState.payload.amount} {dragState.payload.amount === 1 ? 'bar' : 'bars'}
+            </span>
+          </div>
+        )}
+
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-slate-600">
           <span>
             Moves used:{' '}
@@ -120,19 +160,31 @@ export const BalanceBarsBoard: React.FC<BoardEngineProps> = ({
           {goldPiles.map((count, idx) => {
             const isSource = goldFrom === idx;
             const isTargetable = goldFrom !== null && goldFrom !== idx;
+            const isHovered = dragState?.hoveredZoneId === `gold-pile-${idx}`;
+            const defaultDragAmt = isSource
+              ? goldAmount
+              : Math.min(Math.max(1, count - targetH), count);
             return (
               <button
                 key={idx}
                 type="button"
+                data-drop-zone={`gold-pile-${idx}`}
+                onPointerDown={(e) => {
+                  if (count > 0) {
+                    startPointerDrag(e, { fromIdx: idx, amount: defaultDragAmt });
+                  }
+                }}
                 onClick={() => handleSelectPile(idx)}
-                className={`tactile-btn flex flex-col items-center justify-end p-3 rounded-2xl border-2 min-h-[190px] transition-all ${
-                  isSource
-                    ? 'border-[#D97706] bg-[#FEF3C7]/60 ring-2 ring-[#D97706]/30'
-                    : isTargetable
-                      ? 'border-[#0D9488] border-dashed bg-[#CCFBF1]/25 hover:bg-[#CCFBF1]/45'
-                      : count === targetH
-                        ? 'border-[#0D9488] bg-[#CCFBF1]/20'
-                        : 'border-slate-200 bg-white hover:border-slate-300'
+                className={`tactile-btn touch-none flex flex-col items-center justify-end p-3 rounded-2xl border-2 min-h-[190px] transition-all cursor-grab active:cursor-grabbing ${
+                  isHovered
+                    ? 'border-[#0D9488] bg-[#CCFBF1]/45 scale-[1.03]'
+                    : isSource
+                      ? 'border-[#D97706] bg-[#FEF3C7]/60 ring-2 ring-[#D97706]/30'
+                      : isTargetable
+                        ? 'border-[#0D9488] border-dashed bg-[#CCFBF1]/25 hover:bg-[#CCFBF1]/45'
+                        : count === targetH
+                          ? 'border-[#0D9488] bg-[#CCFBF1]/20'
+                          : 'border-slate-200 bg-white hover:border-slate-300'
                 }`}
               >
                 <div className="flex flex-col-reverse gap-0.5 mb-2.5 w-full items-center">
@@ -156,7 +208,13 @@ export const BalanceBarsBoard: React.FC<BoardEngineProps> = ({
                   {count}
                 </span>
                 <span className="text-[11px] font-semibold text-slate-500 mt-0.5">
-                  {isSource ? 'Lifting' : isTargetable ? 'Drop here' : `Pile ${idx + 1}`}
+                  {isHovered
+                    ? 'Drop here!'
+                    : isSource
+                      ? 'Lifting'
+                      : isTargetable
+                        ? 'Drop here'
+                        : `Pile ${idx + 1}`}
                 </span>
               </button>
             );
@@ -188,14 +246,14 @@ export const BalanceBarsBoard: React.FC<BoardEngineProps> = ({
               </div>
             </div>
             <span className="text-xs font-semibold text-[#0F766E] inline-flex items-center gap-1">
-              Now tap destination pile <ArrowRight className="w-3.5 h-3.5" />
+              Drag or tap destination pile <ArrowRight className="w-3.5 h-3.5" />
             </span>
           </div>
         ) : (
           <p className="text-xs text-slate-600 text-center">
             {isLevel
               ? 'All 4 piles are level at 5 bars!'
-              : 'Tap a tall pile first, choose how many bars to lift, then tap a short pile to drop them.'}
+              : 'Drag extra gold bars from a tall pile onto a short pile (or tap a pile to pick the exact count to lift).'}
           </p>
         )}
 
@@ -222,12 +280,15 @@ export const BalanceBarsBoard: React.FC<BoardEngineProps> = ({
   if (mode === 'esmerelda_coins') {
     const total = coinPiles.reduce((a, b) => a + b, 0);
     const clues = [
-      { label: 'Total across all 4 piles = 20 coins', ok: total === 20 },
-      { label: `Pile 1 + Pile 2 = 11 (now ${coinPiles[0] + coinPiles[1]})`, ok: coinPiles[0] + coinPiles[1] === 11 },
-      { label: `Pile 2 + Pile 3 = 8 (now ${coinPiles[1] + coinPiles[2]})`, ok: coinPiles[1] + coinPiles[2] === 8 },
-      { label: `Pile 3 + Pile 4 = 9 (now ${coinPiles[2] + coinPiles[3]})`, ok: coinPiles[2] + coinPiles[3] === 9 },
-      { label: 'Pile 1 has 1 MORE coin than Pile 2', ok: coinPiles[0] === coinPiles[1] + 1 },
+      { label: 'Total across all 4 piles = 20 coins', ok: total === 20, piles: [0, 1, 2, 3] },
+      { label: `Pile 1 + Pile 2 = 11 (now ${coinPiles[0] + coinPiles[1]})`, ok: coinPiles[0] + coinPiles[1] === 11, piles: [0, 1] },
+      { label: `Pile 2 + Pile 3 = 8 (now ${coinPiles[1] + coinPiles[2]})`, ok: coinPiles[1] + coinPiles[2] === 8, piles: [1, 2] },
+      { label: `Pile 3 + Pile 4 = 9 (now ${coinPiles[2] + coinPiles[3]})`, ok: coinPiles[2] + coinPiles[3] === 9, piles: [2, 3] },
+      { label: 'Pile 1 has 1 MORE coin than Pile 2', ok: coinPiles[0] === coinPiles[1] + 1, piles: [0, 1] },
     ];
+    const hotPiles = new Set<number>(
+      activeClueIdx !== null && clues[activeClueIdx] ? clues[activeClueIdx].piles : [],
+    );
 
     const adjustCoin = (idx: number, delta: number) => {
       onMarkMove();
@@ -256,7 +317,9 @@ export const BalanceBarsBoard: React.FC<BoardEngineProps> = ({
           {coinPiles.map((val, idx) => (
             <div
               key={idx}
-              className="rounded-2xl border border-slate-200 bg-white p-3.5 flex flex-col items-center gap-2"
+              className={`rounded-2xl border border-slate-200 bg-white p-3.5 flex flex-col items-center gap-2 transition-all ${
+                hotPiles.has(idx) ? 'clue-linked-ring' : ''
+              }`}
             >
               <span className="text-xs font-bold text-[#92400E]">Royal Pile {idx + 1}</span>
               <div className="flex flex-wrap justify-center gap-1 min-h-[54px] items-center">
@@ -288,7 +351,7 @@ export const BalanceBarsBoard: React.FC<BoardEngineProps> = ({
                 <button
                   type="button"
                   onClick={() => adjustCoin(idx, -1)}
-                  className="tactile-btn w-10 h-10 rounded-xl border border-slate-300 bg-[#FAF9F6] flex items-center justify-center hover:border-[#0D9488]"
+                  className="tactile-btn w-11 h-11 rounded-xl border border-slate-300 bg-[#FAF9F6] flex items-center justify-center hover:border-[#0D9488]"
                   aria-label={`Remove coin from Pile ${idx + 1}`}
                 >
                   <Minus className="w-4 h-4" />
@@ -299,7 +362,7 @@ export const BalanceBarsBoard: React.FC<BoardEngineProps> = ({
                 <button
                   type="button"
                   onClick={() => adjustCoin(idx, 1)}
-                  className="tactile-btn w-10 h-10 rounded-xl border border-slate-300 bg-[#FAF9F6] flex items-center justify-center hover:border-[#0D9488]"
+                  className="tactile-btn w-11 h-11 rounded-xl border border-slate-300 bg-[#FAF9F6] flex items-center justify-center hover:border-[#0D9488]"
                   aria-label={`Add coin to Pile ${idx + 1}`}
                 >
                   <Plus className="w-4 h-4" />
@@ -310,19 +373,28 @@ export const BalanceBarsBoard: React.FC<BoardEngineProps> = ({
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          {clues.map((c, i) => (
-            <div
-              key={i}
-              className={`rounded-xl border px-3.5 py-2.5 text-xs font-medium flex items-center gap-2 ${
-                c.ok
-                  ? 'border-[#0D9488]/40 bg-[#CCFBF1]/35 text-[#0F766E]'
-                  : 'border-slate-200 bg-white text-slate-600'
-              }`}
-            >
-              <span className="font-mono font-bold">{c.ok ? '✓' : '○'}</span>
-              <span>{c.label}</span>
-            </div>
-          ))}
+          {clues.map((c, i) => {
+            const isSelected = activeClueIdx === i;
+            return (
+              <button
+                key={i}
+                type="button"
+                onMouseEnter={() => setActiveClueIdx(i)}
+                onMouseLeave={() => setActiveClueIdx((prev) => (prev === i ? null : prev))}
+                onClick={() => setActiveClueIdx((prev) => (prev === i ? null : i))}
+                className={`text-left rounded-xl border px-3.5 py-2.5 text-xs font-medium flex items-center gap-2 transition-colors ${
+                  isSelected
+                    ? 'border-[#D97706] bg-[#FEF3C7]/70 text-[#92400E]'
+                    : c.ok
+                      ? 'border-[#0D9488]/40 bg-[#CCFBF1]/35 text-[#0F766E]'
+                      : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                }`}
+              >
+                <span className="font-mono font-bold">{c.ok ? '✓' : '○'}</span>
+                <span>{c.label}</span>
+              </button>
+            );
+          })}
         </div>
 
         <div className="flex justify-center">
@@ -451,12 +523,15 @@ export const BalanceBarsBoard: React.FC<BoardEngineProps> = ({
     const labels = ['A', 'B', 'C', 'D', 'E'];
     const total = presents.reduce((a, b) => a + b, 0);
     const clues = [
-      { label: `A + B = £6 (now £${presents[0] + presents[1]})`, ok: presents[0] + presents[1] === 6 },
-      { label: `B + C = £10 (now £${presents[1] + presents[2]})`, ok: presents[1] + presents[2] === 10 },
-      { label: `C + D = £7 (now £${presents[2] + presents[3]})`, ok: presents[2] + presents[3] === 7 },
-      { label: `D + E = £9 (now £${presents[3] + presents[4]})`, ok: presents[3] + presents[4] === 9 },
-      { label: `All 5 presents = £21 (now £${total})`, ok: total === 21 },
+      { label: `A + B = £6 (now £${presents[0] + presents[1]})`, ok: presents[0] + presents[1] === 6, gifts: [0, 1] },
+      { label: `B + C = £10 (now £${presents[1] + presents[2]})`, ok: presents[1] + presents[2] === 10, gifts: [1, 2] },
+      { label: `C + D = £7 (now £${presents[2] + presents[3]})`, ok: presents[2] + presents[3] === 7, gifts: [2, 3] },
+      { label: `D + E = £9 (now £${presents[3] + presents[4]})`, ok: presents[3] + presents[4] === 9, gifts: [3, 4] },
+      { label: `All 5 presents = £21 (now £${total})`, ok: total === 21, gifts: [0, 1, 2, 3, 4] },
     ];
+    const hotGifts = new Set<number>(
+      activeClueIdx !== null && clues[activeClueIdx] ? clues[activeClueIdx].gifts : [],
+    );
 
     const adjustGift = (idx: number, delta: number) => {
       onMarkMove();
@@ -480,7 +555,9 @@ export const BalanceBarsBoard: React.FC<BoardEngineProps> = ({
             return (
               <div
                 key={labels[idx]}
-                className="rounded-2xl bg-[#FAF9F6] p-3 flex flex-col items-center gap-1.5"
+                className={`rounded-2xl bg-[#FAF9F6] border border-stone-200 p-3 flex flex-col items-center gap-1.5 transition-all ${
+                  hotGifts.has(idx) ? 'clue-linked-ring' : ''
+                }`}
               >
                 <span className="text-xs font-bold text-[#0F766E]">Present {labels[idx]}</span>
                 <GiftParcelSvg
@@ -491,43 +568,52 @@ export const BalanceBarsBoard: React.FC<BoardEngineProps> = ({
                 <span className="font-mono text-xl font-bold text-[#1E293B] tabular-nums">
                   £{price}
                 </span>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => adjustGift(idx, -1)}
-                  className="tactile-btn w-10 h-10 rounded-xl border border-slate-300 bg-[#FAF9F6] flex items-center justify-center"
-                  aria-label={`Lower Present ${labels[idx]}`}
-                >
-                  <Minus className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => adjustGift(idx, 1)}
-                  className="tactile-btn w-10 h-10 rounded-xl border border-slate-300 bg-[#FAF9F6] flex items-center justify-center"
-                  aria-label={`Raise Present ${labels[idx]}`}
-                >
-                  <Plus className="w-4 h-4" />
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => adjustGift(idx, -1)}
+                    className="tactile-btn w-11 h-11 rounded-xl border border-slate-300 bg-white flex items-center justify-center"
+                    aria-label={`Lower Present ${labels[idx]}`}
+                  >
+                    <Minus className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => adjustGift(idx, 1)}
+                    className="tactile-btn w-11 h-11 rounded-xl border border-slate-300 bg-white flex items-center justify-center"
+                    aria-label={`Raise Present ${labels[idx]}`}
+                  >
+                    <Plus className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
-            </div>
             );
           })}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          {clues.map((c, i) => (
-            <div
-              key={i}
-              className={`rounded-xl border px-3.5 py-2.5 text-xs font-medium flex items-center gap-2 ${
-                c.ok
-                  ? 'border-[#0D9488]/40 bg-[#CCFBF1]/35 text-[#0F766E]'
-                  : 'border-slate-200 bg-white text-slate-600'
-              }`}
-            >
-              <span className="font-mono font-bold">{c.ok ? '✓' : '○'}</span>
-              <span>{c.label}</span>
-            </div>
-          ))}
+          {clues.map((c, i) => {
+            const isSelected = activeClueIdx === i;
+            return (
+              <button
+                key={i}
+                type="button"
+                onMouseEnter={() => setActiveClueIdx(i)}
+                onMouseLeave={() => setActiveClueIdx((prev) => (prev === i ? null : prev))}
+                onClick={() => setActiveClueIdx((prev) => (prev === i ? null : i))}
+                className={`text-left rounded-xl border px-3.5 py-2.5 text-xs font-medium flex items-center gap-2 transition-colors ${
+                  isSelected
+                    ? 'border-[#D97706] bg-[#FEF3C7]/70 text-[#92400E]'
+                    : c.ok
+                      ? 'border-[#0D9488]/40 bg-[#CCFBF1]/35 text-[#0F766E]'
+                      : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                }`}
+              >
+                <span className="font-mono font-bold">{c.ok ? '✓' : '○'}</span>
+                <span>{c.label}</span>
+              </button>
+            );
+          })}
         </div>
 
         <div className="flex justify-center">
@@ -562,18 +648,24 @@ export const BalanceBarsBoard: React.FC<BoardEngineProps> = ({
       label: 'Curry + Tea = £5.00',
       now: cafePence[0] + cafePence[1],
       target: 500,
+      linkedItems: [0, 1],
     },
     {
       label: 'Curry + Pudding = £6.50',
       now: cafePence[0] + cafePence[2],
       target: 650,
+      linkedItems: [0, 2],
     },
     {
       label: 'Tea + Pudding = £4.50',
       now: cafePence[1] + cafePence[2],
       target: 450,
+      linkedItems: [1, 2],
     },
   ];
+  const hotCafeItems = new Set<number>(
+    activeClueIdx !== null && receipts[activeClueIdx] ? receipts[activeClueIdx].linkedItems : [],
+  );
 
   const adjustCafe = (idx: number, delta: number) => {
     onMarkMove();
@@ -591,44 +683,53 @@ export const BalanceBarsBoard: React.FC<BoardEngineProps> = ({
           return (
             <div
               key={name}
-              className="rounded-2xl bg-[#FAF9F6] p-4 flex flex-col items-center gap-2"
+              className={`rounded-2xl bg-[#FAF9F6] border border-stone-200 p-4 flex flex-col items-center gap-2 transition-all ${
+                hotCafeItems.has(idx) ? 'clue-linked-ring' : ''
+              }`}
             >
               <CafeItemSvg kind={iconKind} size={46} />
               <span className="text-sm font-bold text-[#1E293B]">{name}</span>
               <span className="font-mono text-2xl font-bold text-[#0F766E] tabular-nums">
                 {formatPounds(cafePence[idx])}
               </span>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => adjustCafe(idx, -50)}
-                className="tactile-btn min-h-[44px] px-3 rounded-xl border border-slate-300 bg-[#FAF9F6] text-xs font-mono font-bold"
-              >
-                −50p
-              </button>
-              <button
-                type="button"
-                onClick={() => adjustCafe(idx, 50)}
-                className="tactile-btn min-h-[44px] px-3 rounded-xl border border-slate-300 bg-[#FAF9F6] text-xs font-mono font-bold"
-              >
-                +50p
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => adjustCafe(idx, -50)}
+                  className="tactile-btn min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-xs font-mono font-bold"
+                >
+                  −50p
+                </button>
+                <button
+                  type="button"
+                  onClick={() => adjustCafe(idx, 50)}
+                  className="tactile-btn min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-xs font-mono font-bold"
+                >
+                  +50p
+                </button>
+              </div>
             </div>
-          </div>
           );
         })}
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-        {receipts.map((r) => {
+        {receipts.map((r, i) => {
           const ok = r.now === r.target;
+          const isSelected = activeClueIdx === i;
           return (
-            <div
+            <button
               key={r.label}
-              className={`rounded-xl border px-3.5 py-3 text-xs flex flex-col gap-1 ${
-                ok
-                  ? 'border-[#0D9488] bg-[#CCFBF1]/35 text-[#0F766E]'
-                  : 'border-slate-200 bg-white text-slate-700'
+              type="button"
+              onMouseEnter={() => setActiveClueIdx(i)}
+              onMouseLeave={() => setActiveClueIdx((prev) => (prev === i ? null : prev))}
+              onClick={() => setActiveClueIdx((prev) => (prev === i ? null : i))}
+              className={`text-left rounded-xl border px-3.5 py-3 text-xs flex flex-col gap-1 transition-colors ${
+                isSelected
+                  ? 'border-[#D97706] bg-[#FEF3C7]/70 text-[#92400E]'
+                  : ok
+                    ? 'border-[#0D9488] bg-[#CCFBF1]/35 text-[#0F766E]'
+                    : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
               }`}
             >
               <span className="font-semibold">
@@ -636,7 +737,7 @@ export const BalanceBarsBoard: React.FC<BoardEngineProps> = ({
                 {r.label}
               </span>
               <span className="font-mono text-slate-500">Now: {formatPounds(r.now)}</span>
-            </div>
+            </button>
           );
         })}
       </div>

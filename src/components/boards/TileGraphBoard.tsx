@@ -3,10 +3,12 @@ import { Check, Minus, Plus, RotateCcw } from 'lucide-react';
 import { soundFx } from '../../lib/doodleSoundFx';
 import { usePointerDrag } from '../../lib/usePointerDrag';
 import type { BoardEngineProps } from './boardTypes';
+import { ShapeGlyphSvg } from './SketchProps';
 
 type TileDragPayload =
   | { kind: 'pool'; value: number }
-  | { kind: 'slot'; fromIdx: number; value: number };
+  | { kind: 'slot'; fromIdx: number; value: number }
+  | { kind: 'ot'; fromIdx: number; value: number };
 
 // Neighbours (#33) 6-node symmetric graph with degree-4 inner hubs (1 and 4)
 const NEIGHBOUR_GRAPH_NODES = [
@@ -140,6 +142,9 @@ export const TileGraphBoard: React.FC<BoardEngineProps> = ({
     star: 4,
   });
 
+  // Live clue-to-board spotlighting (#6 crossword, #40 next_door)
+  const [activeClueIdx, setActiveClueIdx] = useState<number | null>(null);
+
   useEffect(() => {
     setSlots(Array(slotCountForMode()).fill(null));
     setSelectedPoolTile(null);
@@ -148,12 +153,27 @@ export const TileGraphBoard: React.FC<BoardEngineProps> = ({
     setBenDigits([]);
     setAbacus([8, 8, 7]);
     setShapeVals({ circle: 4, square: 4, triangle: 4, star: 4 });
+    setActiveClueIdx(null);
   }, [resetSignal, puzzle.id]);
 
-  // Unified pointer drag-and-drop for all slot-based tile puzzles
+  // Unified pointer drag-and-drop for all slot-based tile puzzles + Ones & Twos reordering
   const { dragState, startPointerDrag, shouldIgnoreClick } = usePointerDrag<TileDragPayload>({
     onDrop: (payload, dropZoneId) => {
       onMarkMove();
+      if (payload.kind === 'ot') {
+        if (dropZoneId && dropZoneId.startsWith('ot-tile-')) {
+          const targetIdx = Number(dropZoneId.replace('ot-tile-', ''));
+          if (!Number.isNaN(targetIdx) && targetIdx !== payload.fromIdx) {
+            soundFx.pop();
+            setOtNums((prev) => {
+              const next = [...prev];
+              [next[payload.fromIdx], next[targetIdx]] = [next[targetIdx], next[payload.fromIdx]];
+              return next;
+            });
+          }
+        }
+        return;
+      }
       if (dropZoneId && dropZoneId.startsWith('tg-slot-')) {
         const targetIdx = Number(dropZoneId.replace('tg-slot-', ''));
         if (!Number.isNaN(targetIdx)) {
@@ -255,7 +275,12 @@ export const TileGraphBoard: React.FC<BoardEngineProps> = ({
       </div>
     ) : null;
 
-  const renderSlotButton = (idx: number, extraLabel?: string, alert = false) => {
+  const renderSlotButton = (
+    idx: number,
+    extraLabel?: string,
+    alert = false,
+    spotlight = false,
+  ) => {
     const val = slots[idx];
     const isHovered = dragState?.hoveredZoneId === `tg-slot-${idx}`;
     return (
@@ -268,6 +293,8 @@ export const TileGraphBoard: React.FC<BoardEngineProps> = ({
         }}
         onClick={() => handleTapSlot(idx)}
         className={`tactile-btn touch-none relative w-12 h-12 sm:w-14 sm:h-14 rounded-xl border-2 font-mono text-lg font-bold flex items-center justify-center transition-all ${
+          spotlight ? 'clue-linked-ring' : ''
+        } ${
           isHovered
             ? 'border-[#0D9488] bg-[#CCFBF1]/70 scale-105'
             : alert
@@ -304,11 +331,33 @@ export const TileGraphBoard: React.FC<BoardEngineProps> = ({
     }[]) ?? [];
     const clues = (puzzle.config.clues as string[]) ?? [];
 
+    const getLinkedCrosswordIndices = (clueIdx: number | null): Set<number> => {
+      const set = new Set<number>();
+      if (clueIdx === null || !clues[clueIdx]) return set;
+      const text = clues[clueIdx];
+      const match = text.match(/(\d+)\s*(Across|Down)/i);
+      if (!match) return set;
+      const numStr = match[1];
+      const dir = match[2].toLowerCase();
+      const anchor = cells.find((c) => c.clueLabel === numStr);
+      if (!anchor) return set;
+      cells.forEach((c, i) => {
+        if (dir === 'across' && c.row === anchor.row && c.col >= anchor.col) {
+          set.add(i);
+        } else if (dir === 'down' && c.col === anchor.col && c.row >= anchor.row) {
+          set.add(i);
+        }
+      });
+      return set;
+    };
+
+    const highlightedCells = getLinkedCrosswordIndices(activeClueIdx);
+
     return (
       <div className="space-y-4">
         {renderDragGhost()}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
-          <div className="grid grid-cols-3 gap-2 w-fit mx-auto bg-[#F3F2EE] p-3.5 rounded-2xl">
+          <div className="grid grid-cols-3 gap-2 w-fit mx-auto bg-[#F3F2EE] p-3.5 rounded-2xl border border-stone-200">
             {[0, 1, 2].map((r) =>
               [0, 1, 2].map((c) => {
                 const cellIdx = cells.findIndex((x) => x.row === r && x.col === c);
@@ -320,15 +369,38 @@ export const TileGraphBoard: React.FC<BoardEngineProps> = ({
                     />
                   );
                 }
-                return renderSlotButton(cellIdx, cells[cellIdx].clueLabel);
+                return renderSlotButton(
+                  cellIdx,
+                  cells[cellIdx].clueLabel,
+                  false,
+                  highlightedCells.has(cellIdx),
+                );
               }),
             )}
           </div>
           <div className="space-y-1.5 bg-[#F3F2EE]/80 rounded-2xl p-4 text-xs text-slate-700">
-            <div className="font-bold text-[#1E293B] mb-1">Clues:</div>
-            {clues.map((c, i) => (
-              <div key={i}>{c}</div>
-            ))}
+            <div className="font-bold text-[#1E293B] mb-1">
+              Clues (hover or tap a clue to highlight its boxes):
+            </div>
+            {clues.map((c, i) => {
+              const isSelected = activeClueIdx === i;
+              return (
+                <button
+                  key={i}
+                  type="button"
+                  onMouseEnter={() => setActiveClueIdx(i)}
+                  onMouseLeave={() => setActiveClueIdx((prev) => (prev === i ? null : prev))}
+                  onClick={() => setActiveClueIdx((prev) => (prev === i ? null : i))}
+                  className={`w-full text-left rounded-xl px-2.5 py-2 transition-colors ${
+                    isSelected
+                      ? 'bg-[#FEF3C7] text-[#92400E] font-semibold ring-1 ring-[#D97706]/50'
+                      : 'hover:bg-white/80 text-slate-700'
+                  }`}
+                >
+                  {c}
+                </button>
+              );
+            })}
           </div>
         </div>
         {renderTileRack()}
@@ -367,28 +439,91 @@ export const TileGraphBoard: React.FC<BoardEngineProps> = ({
     const sumB = (slots[1] ?? 0) + (slots[2] ?? 0) + (slots[3] ?? 0);
     const fullA = slots[0] !== null && slots[2] !== null && slots[4] !== null;
     const fullB = slots[1] !== null && slots[2] !== null && slots[3] !== null;
+    const matchA = fullA && sumA === target;
+    const matchB = fullB && sumB === target;
 
     return (
       <div className="space-y-4">
         {renderDragGhost()}
-        <div className="max-w-xs mx-auto bg-[#F3F2EE]/80 rounded-2xl p-5">
-          <div className="grid grid-cols-3 gap-4 items-center justify-items-center">
-            {renderSlotButton(0, 'A')}
-            <div />
-            {renderSlotButton(1, 'B')}
-            <div />
-            {renderSlotButton(2, 'Mid')}
-            <div />
-            {renderSlotButton(3, 'B')}
-            <div />
-            {renderSlotButton(4, 'A')}
+        <div className="max-w-xs mx-auto bg-[#F3F2EE]/80 rounded-2xl p-5 border border-stone-200">
+          <div className="relative">
+            {/* Intersecting X-track SVG behind slots */}
+            <svg
+              viewBox="0 0 240 200"
+              className="pointer-events-none absolute inset-0 w-full h-full"
+              preserveAspectRatio="none"
+              aria-hidden="true"
+            >
+              {/* Diagonal A: Top-Left to Bottom-Right */}
+              <line
+                x1="34"
+                y1="28"
+                x2="206"
+                y2="172"
+                stroke={matchA ? '#0D9488' : '#CBD5E1'}
+                strokeWidth={matchA ? 14 : 10}
+                strokeLinecap="round"
+              />
+              <line
+                x1="34"
+                y1="28"
+                x2="206"
+                y2="172"
+                stroke={matchA ? '#CCFBF1' : '#FFFFFF'}
+                strokeWidth="2.5"
+                strokeDasharray="6 6"
+                strokeLinecap="round"
+              />
+              {/* Diagonal B: Top-Right to Bottom-Left */}
+              <line
+                x1="206"
+                y1="28"
+                x2="34"
+                y2="172"
+                stroke={matchB ? '#0D9488' : '#CBD5E1'}
+                strokeWidth={matchB ? 14 : 10}
+                strokeLinecap="round"
+              />
+              <line
+                x1="206"
+                y1="28"
+                x2="34"
+                y2="172"
+                stroke={matchB ? '#CCFBF1' : '#FFFFFF'}
+                strokeWidth="2.5"
+                strokeDasharray="6 6"
+                strokeLinecap="round"
+              />
+              {/* Shared pivot halo */}
+              <circle
+                cx="120"
+                cy="100"
+                r="34"
+                fill="#FEF3C7"
+                fillOpacity="0.55"
+                stroke="#D97706"
+                strokeWidth="2"
+                strokeDasharray="4 3"
+              />
+            </svg>
+            <div className="relative z-10 grid grid-cols-3 gap-4 items-center justify-items-center">
+              {renderSlotButton(0, 'A')}
+              <div />
+              {renderSlotButton(1, 'B')}
+              <div />
+              {renderSlotButton(2, 'Mid')}
+              <div />
+              {renderSlotButton(3, 'B')}
+              <div />
+              {renderSlotButton(4, 'A')}
+            </div>
           </div>
-          <div className="flex justify-between text-xs font-mono mt-4 pt-3 border-t border-slate-200">
-            <span className={fullA && sumA === target ? 'text-[#0D9488] font-bold' : 'text-slate-600'}>
-              Line A: {sumA}/{target}
+          <div className="flex justify-between text-xs font-mono mt-4 pt-3 border-t border-slate-200 tabular-nums">
+            <span className={matchA ? 'text-[#0D9488] font-bold' : 'text-slate-600'}>
+              {matchA ? '✓ ' : '○ '}Line A: {sumA}/{target}
             </span>
-            <span className={fullB && sumB === target ? 'text-[#0D9488] font-bold' : 'text-slate-600'}>
-              Line B: {sumB}/{target}
+            <span className={matchB ? 'text-[#0D9488] font-bold' : 'text-slate-600'}>
+              {matchB ? '✓ ' : '○ '}Line B: {sumB}/{target}
             </span>
           </div>
         </div>
@@ -426,9 +561,10 @@ export const TileGraphBoard: React.FC<BoardEngineProps> = ({
     const targets = (puzzle.config.targets as number[] | undefined) ?? [6, 8, 11];
     const total = evaluateOnesTwos(otNums, otOps);
     const swapNums = (idx: number) => {
+      if (shouldIgnoreClick()) return;
       onMarkMove();
       soundFx.tap();
-      // Swap with next opposite tile so there are ALWAYS three 1s and three 2s!
+      // Swap with next tile so there are ALWAYS three 1s and three 2s!
       const nextIdx = (idx + 1) % otNums.length;
       setOtNums((prev) => {
         const copy = [...prev];
@@ -439,47 +575,55 @@ export const TileGraphBoard: React.FC<BoardEngineProps> = ({
 
     return (
       <div className="space-y-4">
+        {renderDragGhost()}
         <div className="text-center text-xs text-slate-600">
-          Targets to build: <strong className="font-mono text-[#0F766E]">{targets.join(', ')}</strong> · Tap any sign to flip between <strong>+</strong> and <strong>×</strong>, or tap a number to swap it right!
+          Targets to build: <strong className="font-mono text-[#0F766E]">{targets.join(', ')}</strong> · Drag any tile onto another to swap (or tap it), and tap signs to flip <strong>+</strong> / <strong>×</strong>!
         </div>
 
-        <div className="flex flex-wrap items-center justify-center gap-1.5 bg-[#F3F2EE]/80 rounded-2xl p-4">
-          {otNums.map((n, idx) => (
-            <React.Fragment key={idx}>
-              <button
-                type="button"
-                onClick={() => swapNums(idx)}
-                className={`tactile-btn w-11 h-11 rounded-xl border-2 font-mono text-lg font-bold ${
-                  n === 2
-                    ? 'border-[#0284C7] bg-[#E0F2FE]/60 text-[#075985]'
-                    : 'border-[#D97706] bg-[#FEF3C7]/60 text-[#92400E]'
-                }`}
-                title="Tap to swap with neighbour"
-              >
-                {n}
-              </button>
-              {idx < otOps.length && (
+        <div className="flex flex-wrap items-center justify-center gap-1.5 bg-[#F3F2EE]/80 rounded-2xl p-4 border border-stone-200">
+          {otNums.map((n, idx) => {
+            const isHovered = dragState?.hoveredZoneId === `ot-tile-${idx}`;
+            return (
+              <React.Fragment key={idx}>
                 <button
                   type="button"
-                  onClick={() => {
-                    onMarkMove();
-                    soundFx.pop();
-                    setOtOps((prev) =>
-                      prev.map((op, i) => (i === idx ? (op === '+' ? '×' : '+') : op)),
-                    );
-                  }}
-                  className={`tactile-btn w-9 h-9 rounded-lg border font-mono text-base font-bold ${
-                    otOps[idx] === '×'
-                      ? 'border-[#0D9488] bg-[#CCFBF1] text-[#0F766E]'
-                      : 'border-slate-300 bg-white text-slate-700'
+                  data-drop-zone={`ot-tile-${idx}`}
+                  onPointerDown={(e) => startPointerDrag(e, { kind: 'ot', fromIdx: idx, value: n })}
+                  onClick={() => swapNums(idx)}
+                  className={`tactile-btn touch-none w-11 h-11 rounded-xl border-2 font-mono text-lg font-bold cursor-grab active:cursor-grabbing sketch-tile transition-transform ${
+                    isHovered
+                      ? 'scale-110 ring-2 ring-[#0D9488] border-[#0D9488]'
+                      : n === 2
+                        ? 'border-[#0284C7] bg-[#E0F2FE]/60 text-[#075985]'
+                        : 'border-[#D97706] bg-[#FEF3C7]/60 text-[#92400E]'
                   }`}
+                  title="Drag onto another tile to swap, or tap to swap right"
                 >
-                  {otOps[idx]}
+                  {n}
                 </button>
-              )}
-            </React.Fragment>
-          ))}
-          <span className="font-mono text-xl font-bold text-[#1E293B] pl-2">
+                {idx < otOps.length && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onMarkMove();
+                      soundFx.pop();
+                      setOtOps((prev) =>
+                        prev.map((op, i) => (i === idx ? (op === '+' ? '×' : '+') : op)),
+                      );
+                    }}
+                    className={`tactile-btn w-10 h-10 rounded-lg border-2 font-mono text-base font-bold ${
+                      otOps[idx] === '×'
+                        ? 'border-[#0D9488] bg-[#CCFBF1] text-[#0F766E]'
+                        : 'border-slate-300 bg-white text-slate-700'
+                    }`}
+                  >
+                    {otOps[idx]}
+                  </button>
+                )}
+              </React.Fragment>
+            );
+          })}
+          <span className="font-mono text-xl font-bold text-[#1E293B] pl-2 tabular-nums">
             = {total}
           </span>
         </div>
@@ -696,43 +840,68 @@ export const TileGraphBoard: React.FC<BoardEngineProps> = ({
   if (mode === 'next_door') {
     const idxOf = (n: number) => slots.indexOf(n);
     const clueChecks = [
-      { label: '1. 0 sits in Box 1 and 9 sits in Box 10.', ok: slots[0] === 0 && slots[9] === 9 },
-      { label: '2. 5 sits right in Box 5.', ok: slots[4] === 5 },
+      {
+        label: '1. 0 sits in Box 1 and 9 sits in Box 10.',
+        ok: slots[0] === 0 && slots[9] === 9,
+        linkedSlots: [0, 9],
+      },
+      {
+        label: '2. 5 sits right in Box 5.',
+        ok: slots[4] === 5,
+        linkedSlots: [4],
+      },
       {
         label: '3. Between 0 and 5 sit 2, then 1, then 3 (in that exact order).',
         ok: slots[1] === 2 && slots[2] === 1 && slots[3] === 3,
+        linkedSlots: [1, 2, 3],
       },
       {
         label: '4. 4 sits immediately after 5 (Box 6), and 6 sits next to 4 (Box 7).',
         ok: slots[5] === 4 && slots[6] === 6,
+        linkedSlots: [5, 6],
       },
       {
         label: '5. 7 sits between 6 and 8 (so 7 is in Box 8 and 8 is in Box 9).',
         ok: idxOf(7) === 7 && idxOf(8) === 8,
+        linkedSlots: [7, 8],
       },
     ];
+    const activeNextDoorSlots = new Set<number>(
+      activeClueIdx !== null && clueChecks[activeClueIdx]
+        ? clueChecks[activeClueIdx].linkedSlots
+        : [],
+    );
 
     return (
       <div className="space-y-4">
         {renderDragGhost()}
         <div className="grid grid-cols-5 sm:grid-cols-10 gap-2 justify-items-center">
-          {slots.map((_, i) => renderSlotButton(i, `#${i + 1}`))}
+          {slots.map((_, i) => renderSlotButton(i, `#${i + 1}`, false, activeNextDoorSlots.has(i)))}
         </div>
 
         <div className="space-y-1.5">
-          {clueChecks.map((c, i) => (
-            <div
-              key={i}
-              className={`rounded-xl border px-3 py-2 text-xs font-medium flex items-center gap-2 ${
-                c.ok
-                  ? 'border-[#0D9488]/40 bg-[#CCFBF1]/35 text-[#0F766E]'
-                  : 'border-slate-200 bg-white text-slate-700'
-              }`}
-            >
-              <span className="font-mono font-bold">{c.ok ? '✓' : '○'}</span>
-              <span>{c.label}</span>
-            </div>
-          ))}
+          {clueChecks.map((c, i) => {
+            const isSelected = activeClueIdx === i;
+            return (
+              <button
+                key={i}
+                type="button"
+                onMouseEnter={() => setActiveClueIdx(i)}
+                onMouseLeave={() => setActiveClueIdx((prev) => (prev === i ? null : prev))}
+                onClick={() => setActiveClueIdx((prev) => (prev === i ? null : i))}
+                className={`w-full text-left rounded-xl border px-3 py-2 text-xs font-medium flex items-center gap-2 transition-colors ${
+                  isSelected
+                    ? 'border-[#D97706] bg-[#FEF3C7]/70 text-[#92400E]'
+                    : c.ok
+                      ? 'border-[#0D9488]/40 bg-[#CCFBF1]/35 text-[#0F766E]'
+                      : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+                }`}
+              >
+                <span className="font-mono font-bold">{c.ok ? '✓' : '○'}</span>
+                <span>{c.label}</span>
+              </button>
+            );
+          })}
         </div>
 
         {renderTileRack()}
@@ -767,27 +936,75 @@ export const TileGraphBoard: React.FC<BoardEngineProps> = ({
     const leftSum = (slots[0] ?? 0) + (slots[1] ?? 0) + (slots[2] ?? 0);
     const rightSum = (slots[2] ?? 0) + (slots[3] ?? 0) + (slots[4] ?? 0);
     const allPlaced = slots.every((s) => s !== null);
+    const balanced = allPlaced && leftSum === rightSum;
 
     return (
       <div className="space-y-4">
         {renderDragGhost()}
-        <div className="flex flex-wrap items-center justify-center gap-3 bg-[#F3F2EE]/80 rounded-2xl p-5">
-          <div className="flex items-center gap-2 px-4 py-3 rounded-full border-2 border-[#0D9488] bg-[#CCFBF1]/20">
-            {renderSlotButton(0, 'L')}
-            {renderSlotButton(1, 'L')}
-          </div>
-          <div className="px-2 py-2 rounded-full border-2 border-[#D97706] bg-[#FEF3C7]/40">
-            {renderSlotButton(2, 'Mid')}
-          </div>
-          <div className="flex items-center gap-2 px-4 py-3 rounded-full border-2 border-[#0284C7] bg-[#E0F2FE]/25">
-            {renderSlotButton(3, 'R')}
-            {renderSlotButton(4, 'R')}
+        <div className="relative max-w-[520px] mx-auto bg-[#F3F2EE]/80 rounded-2xl border border-stone-200 overflow-hidden">
+          {/* True interlocking Venn SVG rings mathematically fitted around [L,L] [Mid] [R,R] */}
+          <svg
+            viewBox="0 0 520 180"
+            className="pointer-events-none absolute inset-0 w-full h-full"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            {/* Left Ring */}
+            <ellipse
+              cx="168"
+              cy="90"
+              rx="156"
+              ry="78"
+              fill="#CCFBF1"
+              fillOpacity={balanced ? '0.45' : '0.28'}
+              stroke={balanced ? '#0D9488' : '#0F766E'}
+              strokeWidth="3"
+            />
+            {/* Right Ring */}
+            <ellipse
+              cx="352"
+              cy="90"
+              rx="156"
+              ry="78"
+              fill="#E0F2FE"
+              fillOpacity={balanced ? '0.45' : '0.32'}
+              stroke={balanced ? '#0D9488' : '#0284C7'}
+              strokeWidth="3"
+            />
+            {/* Exact Shared Venn Lens Overlap */}
+            <path
+              d="M 260 27 A 156 78 0 0 1 260 153 A 156 78 0 0 1 260 27 Z"
+              fill="#FEF3C7"
+              fillOpacity="0.82"
+              stroke="#D97706"
+              strokeWidth="2.4"
+            />
+          </svg>
+          <div className="relative z-10 grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-6 py-7 min-h-[176px]">
+            <div className="flex items-center justify-center gap-2.5 pr-4">
+              {renderSlotButton(0, 'L')}
+              {renderSlotButton(1, 'L')}
+            </div>
+            <div className="flex flex-col items-center justify-center gap-1 px-2">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#92400E] bg-[#FEF3C7]/90 px-1.5 py-0.5 rounded">
+                Shared
+              </span>
+              {renderSlotButton(2, 'Mid')}
+            </div>
+            <div className="flex items-center justify-center gap-2.5 pl-4">
+              {renderSlotButton(3, 'R')}
+              {renderSlotButton(4, 'R')}
+            </div>
           </div>
         </div>
 
-        <div className="flex justify-center gap-6 font-mono text-sm">
-          <span className="text-[#0F766E] font-bold">Left Ring = {leftSum}</span>
-          <span className="text-[#075985] font-bold">Right Ring = {rightSum}</span>
+        <div className="flex justify-center gap-6 font-mono text-sm tabular-nums">
+          <span className={balanced ? 'text-[#0D9488] font-bold' : 'text-[#0F766E] font-bold'}>
+            {balanced ? '✓ ' : ''}Left Ring = {leftSum}
+          </span>
+          <span className={balanced ? 'text-[#0D9488] font-bold' : 'text-[#075985] font-bold'}>
+            {balanced ? '✓ ' : ''}Right Ring = {rightSum}
+          </span>
         </div>
 
         {renderTileRack()}
@@ -1008,36 +1225,45 @@ export const TileGraphBoard: React.FC<BoardEngineProps> = ({
         <div className="overflow-x-auto">
           <table className="mx-auto border-collapse text-center">
             <tbody>
-              {SHAPE_GRID.map((row, r) => (
-                <tr key={r}>
-                  {row.map((cell, c) => (
-                    <td
-                      key={c}
-                      className="w-12 h-12 border border-slate-300 bg-white font-mono text-xl text-[#1E293B]"
-                    >
-                      {SHAPE_SYMBOLS[cell].icon}
+              {SHAPE_GRID.map((row, r) => {
+                const rowOk = rowSums[r] === SHAPE_ROW_TARGETS[r];
+                return (
+                  <tr key={r}>
+                    {row.map((cell, c) => {
+                      const colOk = colSums[c] === SHAPE_COL_TARGETS[c];
+                      return (
+                        <td
+                          key={c}
+                          className={`w-13 h-13 border border-slate-300 p-1.5 transition-colors ${
+                            rowOk || colOk ? 'bg-[#CCFBF1]/30' : 'bg-white'
+                          }`}
+                        >
+                          <div className="flex items-center justify-center">
+                            <ShapeGlyphSvg glyph={SHAPE_SYMBOLS[cell].icon} size={30} />
+                          </div>
+                        </td>
+                      );
+                    })}
+                    <td className="pl-3 font-mono text-xs font-bold whitespace-nowrap tabular-nums">
+                      <span className={rowOk ? 'text-[#0D9488]' : 'text-slate-600'}>
+                        {rowOk ? '✓ ' : '○ '}= {SHAPE_ROW_TARGETS[r]} ({rowSums[r]})
+                      </span>
                     </td>
-                  ))}
-                  <td className="pl-3 font-mono text-xs font-bold whitespace-nowrap">
-                    <span
-                      className={
-                        rowSums[r] === SHAPE_ROW_TARGETS[r] ? 'text-[#0D9488]' : 'text-slate-600'
-                      }
-                    >
-                      = {SHAPE_ROW_TARGETS[r]} ({rowSums[r]})
-                    </span>
-                  </td>
-                </tr>
-              ))}
+                  </tr>
+                );
+              })}
               <tr>
-                {SHAPE_COL_TARGETS.map((target, c) => (
-                  <td key={c} className="pt-2 font-mono text-xs font-bold">
-                    <div className={colSums[c] === target ? 'text-[#0D9488]' : 'text-slate-600'}>
-                      {target}
-                    </div>
-                    <div className="text-[10px] text-slate-400">({colSums[c]})</div>
-                  </td>
-                ))}
+                {SHAPE_COL_TARGETS.map((target, c) => {
+                  const colOk = colSums[c] === target;
+                  return (
+                    <td key={c} className="pt-2 font-mono text-xs font-bold tabular-nums">
+                      <div className={colOk ? 'text-[#0D9488]' : 'text-slate-600'}>
+                        {colOk ? '✓ ' : ''}{target}
+                      </div>
+                      <div className="text-[10px] text-slate-400">({colSums[c]})</div>
+                    </td>
+                  );
+                })}
                 <td />
               </tr>
             </tbody>
@@ -1050,9 +1276,10 @@ export const TileGraphBoard: React.FC<BoardEngineProps> = ({
               key={k}
               className="rounded-xl border border-slate-200 bg-white p-3 flex flex-col items-center gap-1.5"
             >
-              <span className="text-sm font-bold text-[#1E293B]">
-                {SHAPE_SYMBOLS[k].icon} {SHAPE_SYMBOLS[k].name}
-              </span>
+              <div className="flex items-center gap-1.5 text-sm font-bold text-[#1E293B]">
+                <ShapeGlyphSvg glyph={SHAPE_SYMBOLS[k].icon} size={24} />
+                <span>{SHAPE_SYMBOLS[k].name}</span>
+              </div>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -1062,10 +1289,13 @@ export const TileGraphBoard: React.FC<BoardEngineProps> = ({
                     setShapeVals((prev) => ({ ...prev, [k]: Math.max(1, prev[k] - 1) }));
                   }}
                   className="tactile-btn w-11 h-11 rounded-xl border border-slate-300 bg-[#FAF9F6] font-bold"
+                  aria-label={`Decrease ${SHAPE_SYMBOLS[k].name} value`}
                 >
                   −
                 </button>
-                <span className="font-mono text-lg font-bold w-6 text-center">{shapeVals[k]}</span>
+                <span className="font-mono text-lg font-bold w-6 text-center tabular-nums">
+                  {shapeVals[k]}
+                </span>
                 <button
                   type="button"
                   onClick={() => {
@@ -1074,6 +1304,7 @@ export const TileGraphBoard: React.FC<BoardEngineProps> = ({
                     setShapeVals((prev) => ({ ...prev, [k]: Math.min(12, prev[k] + 1) }));
                   }}
                   className="tactile-btn w-11 h-11 rounded-xl border border-slate-300 bg-[#FAF9F6] font-bold"
+                  aria-label={`Increase ${SHAPE_SYMBOLS[k].name} value`}
                 >
                   +
                 </button>
